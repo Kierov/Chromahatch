@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chromahatch</title>
+<meta name="claude:search" content="Chromahatch is a browser tool that turns a colour image into pen-plotter drawings using the real colours of the pens you own. You set the paper and pens, it works out how densely each pen should hatch each area so overlapping inks mix to the image colours, previews the result and exports layered SVG and per-pen G-code. Hatch styles include straight parallel lines and edge-following patches. Tabs for pens, image filters, colour mix, hatch style with an angle dial, export, and pen calibration from a photo of a test sheet.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef0f4,#0d0f14);--card:light-dark(#ffffff,#161920);--panel:light-dark(#f4f5f8,#1d2129);--line:light-dark(#dcdfe6,#2b303b);--ink:light-dark(#14161c,#e8e9ee);--mute:light-dark(#5d6372,#98a0b0);--acc:light-dark(#2440b3,#8fa3ff);--accInk:light-dark(#fff,#0b0e1a);--cy:#13a9d6;--mg:#e2207e;--yl:#f2c500;--ok:light-dark(#17803d,#53d18a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.1;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+button:hover{border-color:var(--mute)}
+button.pri{background:var(--acc);color:var(--accInk);border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input,select,textarea{font-size:14px;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 7px;min-height:34px}
+textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+label{font-size:12.5px;color:var(--mute);display:grid;gap:3px}
+.note{font-size:12.5px;color:var(--mute);margin:0}
+@media(max-width:600px){input,select,textarea{font-size:16px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:10px clamp(12px,2vw,24px);background:var(--card);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px}
+.brand h1{font-size:24px;font-weight:700;letter-spacing:-.01em}
+.proj{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:1}
+.proj select{max-width:220px}
+.run{display:flex;align-items:center;gap:10px;margin-left:auto}
+@media(max-width:760px){.proj{order:3;flex-basis:100%}.proj button{min-height:34px;padding:0 9px;font-size:13px}.proj select{flex:1 1 100%;max-width:none}.prog{width:70px}}
+.prog{width:120px;height:6px;border-radius:3px;background:var(--panel);overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cy),var(--mg),var(--yl))}
+#status{font-size:12.5px;color:var(--mute);padding:4px clamp(12px,2vw,24px);min-height:26px}
+.stale{position:relative}.stale::after{content:"";position:absolute;top:-4px;right:-4px;width:10px;height:10px;border-radius:50%;background:var(--mg);border:2px solid var(--card)}
+</style>
+<header class="top">
+  <div class="brand">
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect x="1" y="1" width="32" height="32" rx="8" fill="none" stroke="currentColor" stroke-opacity=".25"/>
+      <g stroke-width="2.2" stroke-linecap="round"><path d="M7 25 25 7M7 19 19 7M13 27 27 13" stroke="#13a9d6"/><path d="M7 9 25 27M7 15 19 27M13 7 27 21" stroke="#e2207e" stroke-opacity=".85"/><path d="M6 17H28M6 12H28M6 22H28" stroke="#f2c500" stroke-opacity=".9"/></g></svg>
+    <h1>Chromahatch <small id="ver" title="v23 — Export / Import pens (pens, calibration and substrate as a shareable file). v22 — Streamlines layout, Edge flow direction, crossing (purple) guides, Along/Across flips guides too. v21 — hand-drawn guides. v20 — floating Generate. v19 — Edge squiggle seams fixed." style="font-size:12px;font-weight:600;color:var(--mute);vertical-align:middle">v23</small></h1>
+  </div>
+  <div class="proj">
+    <select id="projSel" aria-label="Saved projects"><option value="">Unsaved project</option></select>
+    <button id="projSave" title="Save the whole project, including the image">Save</button>
+    <button id="projSaveAs">Save as…</button>
+    <button id="projDel" title="Delete the selected saved project">Delete</button>
+    <button id="projExport" title="Download the project as a file, image included">Export file</button>
+    <button id="projImport">Open file</button>
+    <input type="file" id="projFile" accept=".json,application/json" hidden>
+  </div>
+  <div class="run" id="runBox">
+    <div class="prog" aria-hidden="true"><i id="progBar"></i></div>
+    <button class="pri" id="go">Generate</button>
+  </div>
+</header>
+<div id="status" role="status"></div>
+
+<style>
+.tabs{display:flex;gap:2px;padding:0 clamp(12px,2vw,24px);border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{flex:none;border:0;border-radius:0;background:none;min-height:44px;padding:0 14px;font-weight:500;color:var(--mute);border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--acc);font-weight:600}
+.tabs button .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.work{display:grid;grid-template-columns:auto minmax(0,350px) minmax(0,1fr);column-gap:16px;row-gap:16px;padding:16px clamp(12px,2vw,24px);align-items:start}
+#dock{grid-column:1}#ctl{grid-column:2}.view{grid-column:3}
+@media(max-width:980px){.work{grid-template-columns:minmax(0,1fr)}#dock,#ctl,.view{grid-column:auto}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:12px}
+.card h2{font-size:17px}
+.card h3{font-size:14px;font-weight:600}
+.grp{display:grid;gap:14px}
+.grp[hidden],#dock[hidden]{display:none}
+#dock{width:350px;position:sticky;top:8px}
+@media(max-width:980px){#dock{width:auto;position:static}}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:end}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .preset label{flex:1 1 100%}
+details>summary{cursor:pointer;font-weight:600;font-family:"Space Grotesk",Inter,sans-serif;font-size:15px;min-height:32px;display:flex;align-items:center}
+</style>
+<nav class="tabs" id="tabs" role="tablist">
+  <button role="tab" data-t="pens"><span class="dot" style="background:var(--mg)"></span>Pens</button>
+  <button role="tab" data-t="orig"><span class="dot" style="background:var(--cy)"></span>Image</button>
+  <button role="tab" data-t="mix"><span class="dot" style="background:linear-gradient(90deg,var(--cy),var(--mg))"></span>Colour mix</button>
+  <button role="tab" data-t="plot"><span class="dot" style="background:var(--yl)"></span>Hatch</button>
+  <button role="tab" data-t="export"><span class="dot" style="background:var(--ink)"></span>Export</button>
+  <button role="tab" data-t="cal"><span class="dot" style="background:var(--ok)"></span>Calibrate pens</button>
+</nav>
+
+<div class="work">
+<aside id="dock" hidden></aside>
+
+<section id="ctl" class="grp">
+  <style>
+  .pens{display:grid;gap:4px}
+  .pen,.penhead,.allpens{display:grid;grid-template-columns:16px 28px minmax(0,1fr) 40px 46px 40px 26px;gap:3px;align-items:center}
+  .pen{padding:3px 4px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+  .pen.dragging{opacity:.5;outline:2px dashed var(--acc)}
+  .penhead{font-size:11.5px;color:var(--mute);padding:0 5px}
+  .pen input,.allpens input{font-size:14px;min-height:30px;padding:3px 4px}
+  .pen input[type=number],.allpens input{appearance:textfield;-moz-appearance:textfield;text-align:right}
+  .pen input::-webkit-inner-spin-button,.allpens input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+  .pen input[type=color]{width:28px;height:30px;padding:1px}
+  .grip{cursor:grab;touch-action:none;color:var(--mute);font-size:14px;line-height:1;text-align:center;user-select:none;border-radius:4px;padding:6px 0}
+  .pen button{min-height:30px;min-width:24px;padding:0;font-size:13px}
+  .allpens{padding:4px;border:1px dashed var(--line);border-radius:8px}
+  .allpens span{grid-column:1/4;font-size:12.5px;color:var(--mute)}
+  .allpens button{grid-column:span 2;min-height:30px;padding:0 6px;font-size:13px}
+  .sub{display:flex;gap:10px;align-items:center}
+  .sub input[type=color]{width:40px;height:40px;padding:2px}
+  .sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:5px;border:1px solid var(--line)}
+  @media(max-width:600px){.pen input,.allpens input{font-size:16px}}
+  </style>
+  <div class="grp" data-g="pens">
+    <div class="card" id="penPanel">
+      <div class="row" style="justify-content:space-between;align-items:center"><h2>Pens and substrate</h2><button id="dockBtn" title="Keep this panel on the left while you work in other tabs">Pin to side</button></div>
+      <div class="row preset">
+        <label>Pen set<select id="penSetSel"></select></label>
+        <button id="penSetSaveAs">Save as…</button><button id="penSetUpdate" title="Overwrite the selected saved set">Update</button><button id="penSetDel">Delete</button>
+      </div>
+      <div class="sub"><input type="color" id="sub" aria-label="Substrate colour"><div><strong>Substrate</strong><div class="note">Paper or board colour</div></div></div>
+      <div class="penhead"><span></span><span></span><span>Name</span><span title="Opacity: 0 = see-through ink that darkens what is under it; 100 = covers it">Op %</span><span title="Drawn line width in mm; also the hatch spacing at full coverage">Width</span><span title="Hatch direction in degrees; easiest to set on the Hatch tab's dial">Angle</span><span></span></div>
+      <div class="pens" id="pens"></div>
+      <div class="allpens"><span>All pens</span><input type="number" id="allOp" min="0" max="100" step="5" placeholder="—" aria-label="Opacity for all pens"><input type="number" id="allW" min="0.1" max="3" step="0.05" placeholder="—" aria-label="Width for all pens"><button id="allApply" title="Set the filled-in values on every pen">Apply</button></div>
+      <div class="row"><button id="addPen">Add pen</button><button id="pensExport" title="Save these pens, their calibration and the substrate as a small file you can share or keep">Export pens</button><button id="pensImport" title="Load pens and substrate from a Chromahatch pen file. Your image and other settings stay.">Import pens</button><input type="file" id="pensFile" accept=".json,application/json" hidden></div>
+      <p class="note">Drag ⠿ to reorder: pens plot top to bottom. Opacity and width are best measured on the Calibrate tab.</p>
+    </div>
+  </div>
+
+  <div class="card grp" id="styleBar" hidden>
+    <div class="row preset">
+      <label title="A style preset keeps image filters, colour mix and hatch settings together">Style preset<select id="styleSetSel"></select></label>
+      <button id="styleSetSaveAs">Save as…</button><button id="styleSetUpdate">Update</button><button id="styleSetDel">Delete</button>
+    </div>
+  </div>
+
+  <style>
+  .drop{border:2px dashed var(--line);border-radius:10px;padding:16px;text-align:center;color:var(--mute);cursor:pointer;overflow-wrap:anywhere;background:var(--panel)}
+  .drop.on{border-color:var(--acc);color:var(--acc)}
+  .sl{display:grid;grid-template-columns:96px minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:13px}
+  .sl input[type=range]{min-height:28px;padding:0;accent-color:var(--acc)}
+  .sl output{text-align:right;font-variant-numeric:tabular-nums;color:var(--mute)}
+  .slot{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}.slot>label{font-weight:600}.slot .note{margin:4px 0 6px}
+.run.fl{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 10px;box-shadow:0 6px 24px #0003}
+  .run.fl #go{min-width:160px}
+.gbar{position:absolute;left:10px;top:10px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 2px 10px #0002;z-index:5;max-width:calc(100% - 20px)}.gbar[hidden]{display:none}.gbar button{min-height:36px;padding:0 10px}.gbar button[aria-pressed=true]{background:#ff2e7e;color:#fff;border-color:#ff2e7e}.gbar span{font-size:12px;color:var(--mute);padding:0 6px}
+  #cv.gdraw{cursor:crosshair}
+  .gbar .gt-f{border-color:#ff2e7e;color:#c21a63}.gbar .gt-x{border-color:#8b3dff;color:#6a2bd1}
+  .rng{display:flex;flex-direction:column;gap:2px}.rng span{display:flex;justify-content:space-between;gap:6px}.rng output{color:var(--mute);font-variant-numeric:tabular-nums}
+  .rng input[type=range]{width:100%;min-height:28px;padding:0;accent-color:var(--acc)}
+  </style>
+  <div class="grp" data-g="orig" hidden>
+    <div class="card">
+      <h2>Source image</h2>
+      <div class="drop" id="drop" tabindex="0" role="button">Drop an image or click to choose</div>
+      <input type="file" id="file" accept="image/*" hidden>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center"><h2>Adjust</h2><button id="adjReset">Reset</button></div>
+      <div id="adjust"></div>
+      <p class="note">Applied before colour matching. The preview shows the adjusted image.</p>
+    </div>
+  </div>
+
+  <div class="grp" data-g="mix" hidden>
+    <div class="card">
+      <h2>Colour mix</h2>
+      <label>Show<select id="layerSel"></select></label>
+      <div class="g2" id="mixFields"></div>
+      <p class="note">This view shows the best your pens can reach in theory, before hatching. A single pen's layer shows its density map: darker = more lines.</p>
+    </div>
+  </div>
+
+  <style>
+  .dialwrap{display:grid;justify-items:center;gap:8px}
+  #dial{width:100%;max-width:300px;aspect-ratio:1;touch-action:none;cursor:grab;color:var(--ink)}
+  #dialHint{min-height:20px;font-size:12.5px;color:var(--acc);text-align:center}
+  </style>
+  <div class="grp" data-g="plot" hidden>
+    <div class="card">
+      <h2>Hatch style</h2>
+      <label title="Ready-made combinations. Change any of the three parts below to make your own.">Style<select id="styleSel"></select></label>
+      <div id="slots"></div>
+      <div id="fieldRow" hidden><label style="display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="showField" checked style="min-height:auto">Show patches and their directions on the preview</label></div>
+    </div>
+    <div class="card" id="dialCard">
+      <h2>Angles</h2>
+      <div class="dialwrap">
+        <canvas id="dial" aria-label="Pen angle dial"></canvas>
+        <div id="dialHint"></div>
+        <div class="row" style="justify-content:center"><button id="dialEase" title="Space all pens evenly, keeping their order and overall rotation">Even spacing</button><button id="dialUndo">Undo</button></div>
+        <div class="row" style="justify-content:center"><button id="angHue" title="Pens with similar hues get angles far apart">Spread similar hues</button><button id="angLight" title="Pens with similar lightness get angles far apart">Spread similar lightness</button></div>
+        <div class="row" style="justify-content:center"><button id="angHueG" title="Pens with similar hues get neighbouring angles">Group similar hues</button><button id="angLightG" title="Pens with similar lightness get neighbouring angles">Group similar lightness</button></div>
+      </div>
+      <p class="note">Drag a coloured handle to turn one pen (Shift snaps to 15°). Drag anywhere else to turn all pens: moving outward from where you grabbed pulls them together toward the pointer, moving inward evens out their spacing.</p>
+      <p class="note">Spread keeps look-alike pens from hatching at near-identical angles; group does the opposite, so related colours share a direction and read as one family. Both then turn the set so the most visible pen sits at 45°, where the eye notices line structure least (the rule printers use for their darkest ink).</p>
+    </div>
+  </div>
+
+  <style>
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{text-align:left;padding:6px;border-bottom:1px solid var(--line)}
+  th{color:var(--mute);font-weight:500}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+  </style>
+  <div class="grp" data-g="export" hidden>
+    <div class="card">
+      <h2>Size and position</h2>
+      <div class="g2">
+        <label title="Width of the drawn image. Height follows the image's proportions.">Width mm<input type="number" id="o_width" min="10" step="1"></label>
+        <label title="Height of the drawn image. Width follows the image's proportions.">Height mm<input type="number" id="o_height" min="10" step="1"></label>
+        <label title="Machine X of the image's left edge.">Offset X mm<input type="number" id="o_offX" step="1"></label>
+        <label title="Machine Y of the image's bottom edge.">Offset Y mm<input type="number" id="o_offY" step="1"></label>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Marks and colour bar</h2>
+      <div class="g2">
+        <label title="Marks outside the image for lining up pen layers and re-zeroing.">Registration marks<select id="o_reg"><option value="0">None</option><option value="1">Crosshair</option><option value="2">Target (cross + circle)</option><option value="3">Bullseye (rings + cross)</option><option value="5">Cross in square</option><option value="4">Crop marks (outside corners)</option><option value="7">Corner brackets (around corners)</option><option value="6">Frame</option></select></label>
+        <label title="Every pen: each layer redraws the marks, so a shift shows at once. First pen only: less ink on the marks.">Marks drawn by<select id="o_regEvery"><option value="1">Every pen</option><option value="0">First pen only</option></select></label>
+        <label title="Size of each mark.">Mark size mm<input type="number" id="o_regSize" min="2" step="1"></label>
+        <label title="Distance between the image edge and the marks.">Gap to image mm<input type="number" id="o_regGap" min="0" step="1"></label>
+        <label title="A strip of 100% and 50% patches for each pen, to check colours and registration.">Colour bar<select id="o_bar"><option value="0">None</option><option value="1">Right side</option><option value="2">Below</option></select></label>
+        <label title="Size of each colour bar patch.">Bar patch mm<input type="number" id="o_barSize" min="3" step="1"></label>
+      </div>
+      <p class="note" id="regNote"></p>
+    </div>
+    <div class="card">
+      <details id="osec" open><summary>Path optimisation</summary>
+        <p class="note" style="margin:6px 0">Fewer pen lifts and less travel. Lines may be drawn in either direction; where the next line starts close by, the pen stays down and draws the short connecting stroke instead of lifting.</p>
+        <label style="display:flex;gap:6px;align-items:center;margin-bottom:8px"><input type="checkbox" id="p_on" style="min-height:auto">Optimise paths</label>
+        <div class="g2" id="pOpts">
+          <label title="Nearest first: after each line, go to the closest line left. Keep style order: the order the hatch style made, only flipping lines and joining.">Order<select id="p_order"><option value="1">Nearest first</option><option value="0">Keep style order</option></select></label>
+          <label title="Gaps up to this size are always drawn through. At or below about half a pen width they are invisible.">Merge gaps up to mm<input type="number" id="p_merge" min="0" max="2" step="0.05"></label>
+          <label title="Gaps up to this length are drawn with the pen down if the condition on the right is met. 0 = never.">Pen-down connect up to mm<input type="number" id="p_join" min="0" max="20" step="0.5"></label>
+          <label title="A connector is drawn only if the pen's target ink coverage is at least this much all along it, so it lands where the pen inks anyway. 0 = connect anywhere (may leave visible marks).">Connect only over ink ≥ %<input type="number" id="p_ink" min="0" max="100" step="1"></label>
+        </div>
+        <p class="note" id="pNote" style="margin-top:6px"></p>
+      </details>
+      <details id="gsec"><summary>G-code settings</summary>
+        <div class="grp" style="margin-top:10px">
+          <div class="g2">
+            <label>Draw feed mm/min<input type="number" id="g_feed" min="50" step="50"></label>
+            <label title="Only used for the time estimate">Travel mm/min<input type="number" id="g_travel" min="100" step="100"></label>
+          </div>
+          <label>Header<textarea id="g_header" rows="3"></textarea></label>
+          <div class="g2"><label>Pen down<textarea id="g_down" rows="2"></textarea></label><label>Pen up<textarea id="g_up" rows="2"></textarea></label></div>
+          <label>Footer<textarea id="g_footer" rows="2"></textarea></label>
+          <div class="row"><button id="grefBtn">G-code reference…</button></div>
+          <p class="note">Y is flipped so the image comes out upright with the origin front-left.</p>
+        </div>
+      </details>
+    </div>
+    <div class="card" id="results">
+      <h2>Output</h2>
+      <p class="note" id="noResult">Press Generate to create the plot.</p>
+      <div id="resBody" hidden>
+        <table><thead><tr><th>Plot</th><th>Pen</th><th class="n">Lifts</th><th class="n">Ink m</th><th class="n">Time</th></tr></thead><tbody id="statBody"></tbody></table>
+        <div class="row" style="margin-top:8px;align-items:center"><label style="display:flex;gap:6px;align-items:center">Suggest skipping pens under<input type="number" id="cullPct" min="0" max="50" step="0.5" style="width:70px">% of the ink</label><button id="cullApply" title="Untick every pen marked as sparse">Skip suggested</button><button id="cullAll" title="Tick every pen that has lines">Plot all</button></div>
+        <p class="note" id="cullNote"></p>
+        <div class="row" style="margin-top:10px"><button class="pri" id="dlZip">Download all (zip)</button><button id="dlSvg">SVG</button></div>
+        <div class="row" style="margin-top:6px"><select id="copySel" aria-label="Pen to copy G-code for"></select><button id="copyG">Copy G-code</button></div>
+        <p class="note" style="margin-top:6px">The zip has the SVG, one .gcode file per ticked pen in plot order, and the project settings. Unticked pens are left out of every export and hidden in the preview. Registration marks move to the first ticked pen.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="grp" data-g="cal" hidden>
+    <div class="card">
+      <h2>Calibrate pens</h2>
+      <p class="note">One strip per pen measures line width, colour and transparency. Lines get closer from left to right until they merge; where they merge, the spacing is the pen's width and the colour is read just past it. A band drawn first by your highest-contrast pen runs under every strip, and how much each ink shows over it gives its transparency.</p>
+      <div class="row"><button id="dlCal">Download test sheet</button><button id="loadPhoto">Load photo</button><input type="file" id="photoFile" accept="image/*" hidden></div>
+      <p class="note">Plot 00-reference first, then the pen files, homing before each. Photograph the sheet straight on in even light, load it, then drag a box around each strip with some bare paper around it. The next pen is selected for you.</p>
+      <label>Measuring<select id="calTarget"></select></label>
+      <label style="display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="calNorm" style="min-height:auto">Correct the photo's colour cast</label>
+      <p class="note">On: the substrate colour you set stays, and each strip is scaled so the paper around it matches it (also evens out uneven light). Off: photo colours are used as they are.</p>
+      <p class="note" id="calRes"></p>
+    </div>
+  </div>
+</section>
+
+<style>
+.view{position:sticky;top:8px;display:grid;gap:10px}
+@media(max-width:980px){.view{position:static;order:-1}}
+.stage{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;display:grid;place-items:center;min-height:300px;overflow:hidden;
+  background-image:linear-gradient(45deg,var(--panel) 25%,transparent 25%,transparent 75%,var(--panel) 75%),linear-gradient(45deg,var(--panel) 25%,transparent 25%,transparent 75%,var(--panel) 75%);background-size:20px 20px;background-position:0 0,10px 10px}
+.stage canvas{max-width:100%;display:block;box-shadow:0 4px 18px #0002}
+.stage canvas[hidden],.empty[hidden]{display:none}
+.empty{color:var(--mute);text-align:center;padding:24px;max-width:46ch;background:var(--card);border-radius:10px}
+.zoom{position:absolute;right:10px;bottom:10px;display:flex;gap:4px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 2px 10px #0002}.zoom[hidden]{display:none}.zoom button{min-width:40px;min-height:36px;padding:0 10px}.zoom span{min-width:48px;text-align:center;font-size:13px;font-variant-numeric:tabular-nums}
+#cv{cursor:grab;touch-action:none}#cv.drag{cursor:grabbing}
+.cull{font-size:12px;border-radius:6px;padding:1px 6px;margin-left:6px;background:color-mix(in srgb,#e8a200 22%,transparent);white-space:nowrap}.cull.zero{background:color-mix(in srgb,var(--mute) 22%,transparent)}
+tr.off td{opacity:.5}
+.vhead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.vhead h3{font-size:15px}
+.calwrap{position:relative;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card)}
+.calwrap canvas{width:100%;display:block;cursor:crosshair;touch-action:none}
+#calTip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:3px 8px;font-size:13px;white-space:nowrap;box-shadow:0 2px 6px #0004;transform:translate(14px,14px)}
+</style>
+<section class="view">
+  <div id="stageView" class="grp">
+    <div class="vhead"><h3 id="viewTitle">Original</h3><span class="note" id="viewNote"></span></div>
+    <div class="stage" id="stage"><canvas id="cv" hidden></canvas><div class="gbar" id="guideBar" hidden><button id="gDraw" aria-pressed="false" title="Draw direction guides on the image. Drag to draw a curve; drag its handles to reshape; click a curve to select it. Pan with two fingers or the middle mouse button while drawing.">Draw guides</button><button id="gType" title="Pink guides: lines run along them. Purple guides: lines run across them. Sets the type for new guides and switches the selected one.">New: following</button><button id="gUndo" title="Undo the last guide change">Undo</button><button id="gDel" title="Delete the selected guide (or press Delete)">Delete</button><button id="gClear" title="Remove all guides">Clear</button><span id="gInfo"></span></div><div class="zoom" id="zoomBar" hidden><button id="zOut" title="Zoom out" aria-label="Zoom out">−</button><span id="zPct">100%</span><button id="zIn" title="Zoom in" aria-label="Zoom in">+</button><button id="zFit" title="Fit the whole image (or double-click the preview)">Fit</button></div><div class="empty" id="empty">Load an image on the Image tab to start.</div></div>
+  </div>
+  <div id="calView" class="grp" hidden>
+    <div class="vhead"><h3>Test sheet photo</h3><span class="note">Drag a box around a strip</span></div>
+    <div class="calwrap" id="calwrap"><canvas id="calcv"></canvas><div id="calTip" hidden></div><div class="empty" id="calEmpty" style="margin:40px auto">Load a photo of the plotted test sheet.</div></div>
+    <canvas id="profcv" height="110" style="width:100%;height:110px;display:none;border:1px solid var(--line);border-radius:8px;background:var(--card)"></canvas>
+  </div>
+</section>
+</div>
+
+<style>
+.modal{position:fixed;inset:0;background:#0007;display:grid;place-items:center;padding:16px;z-index:10}
+.modal[hidden]{display:none}
+.modal .card{width:min(560px,100%);max-height:86vh;overflow:auto}
+.gref td:first-child{font-family:ui-monospace,Menlo,Consolas,monospace;white-space:nowrap;font-size:12.5px}
+.gref .used{color:var(--ok);font-size:11px;font-weight:600}
+</style>
+<div class="modal" id="modal" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <h2 id="modalTitle"></h2>
+  <p class="note" id="modalText" hidden></p>
+  <input type="text" id="modalInput" aria-label="Name">
+  <div class="row" style="justify-content:flex-end"><button id="modalCancel">Cancel</button><button class="pri" id="modalOk">Save</button></div>
+</div></div>
+<div class="modal" id="grefModal" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="grefTitle">
+  <div class="row" style="justify-content:space-between;align-items:center"><h2 id="grefTitle">G-code reference</h2><button id="grefClose">Close</button></div>
+  <p class="note">"Add" puts the code into the G-code box you last clicked (header if none). Commands marked "used" are already written by Chromahatch.</p>
+  <div id="grefBody" class="gref"></div>
+</div></div>
+
+<div id="dropOver" hidden><div>Drop to open: an image, or a Chromahatch project or settings file</div></div>
+<style>#dropOver{position:fixed;inset:0;z-index:20;background:color-mix(in srgb,var(--acc) 18%,transparent);border:4px dashed var(--acc);display:grid;place-items:center;pointer-events:none}#dropOver[hidden]{display:none}#dropOver div{background:var(--card);padding:16px 22px;border-radius:12px;font-weight:600;box-shadow:0 6px 24px #0003}</style>
+<script>
+// If the app's code never starts (blocked or failed to load), say so instead of leaving a dead page.
+setTimeout(function () { if (!window.__chReady) { var s = document.getElementById('status'); s.textContent = 'The app did not start in this browser. Reload the page; if it stays like this, tell Claude the browser and what this line says.'; s.style.color = '#c0392b'; } }, 6000);
+window.addEventListener('error', function (e) { if (window.__chReady || !(e instanceof ErrorEvent)) return; var s = document.getElementById('status'); s.textContent = 'Start-up error: ' + (e.message || e.type) + (e.filename ? ' (' + e.filename.split('/').pop() + ')' : ''); s.style.color = '#c0392b'; }, true);
+</script>
+<script>

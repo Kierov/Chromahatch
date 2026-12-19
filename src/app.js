@@ -1,0 +1,1372 @@
+  var $ = (id) => document.getElementById(id), esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]), clone = (o) => JSON.parse(JSON.stringify(o)), BUILTIN_PENSETS = {
+    "BIC Cristal 1.6 on white paper": { sub: "#ffffff", pens: [
+      { name: "Blue", hex: "#1f3aa0", opacity: 0, width: 0.32, angle: 15 },
+      { name: "Red", hex: "#c8202e", opacity: 0, width: 0.32, angle: 75 },
+      { name: "Green", hex: "#16814a", opacity: 0, width: 0.32, angle: 135 },
+      { name: "Black", hex: "#23232b", opacity: 0, width: 0.32, angle: 45 }
+    ] },
+    "Gel pens on black board": { sub: "#141414", pens: [
+      { name: "Sky blue", hex: "#4fc3f7", opacity: 0.85, width: 0.5, angle: 15 },
+      { name: "Pink", hex: "#ff5c9d", opacity: 0.85, width: 0.5, angle: 75 },
+      { name: "Yellow", hex: "#f6d32d", opacity: 0.85, width: 0.5, angle: 135 },
+      { name: "White", hex: "#f0f0f0", opacity: 0.9, width: 0.5, angle: 45 }
+    ] },
+    "CMYK fineliners on white paper": { sub: "#ffffff", pens: [
+      { name: "Yellow", hex: "#f5d800", opacity: 0.1, width: 0.4, angle: 0 },
+      { name: "Magenta", hex: "#e0207a", opacity: 0.1, width: 0.4, angle: 75 },
+      { name: "Cyan", hex: "#00a0e0", opacity: 0.1, width: 0.4, angle: 15 },
+      { name: "Black", hex: "#222222", opacity: 0.15, width: 0.4, angle: 45 }
+    ] }
+  }, ADJ = [
+    { key: "bright", label: "Brightness", min: -100, max: 100, step: 1, def: 0 },
+    { key: "contrast", label: "Contrast", min: -100, max: 100, step: 1, def: 0 },
+    { key: "sat", label: "Saturation", min: -100, max: 100, step: 1, def: 0 },
+    { key: "gamma", label: "Gamma", min: 0.3, max: 3, step: 0.05, def: 1 },
+    { key: "soften", label: "Soften mm", min: 0, max: 5, step: 0.25, def: 0 }
+  ], MIX = [
+    { key: "cMax", label: "Max coverage", min: 0.1, max: 1, step: 0.05, def: 0.9, tip: "Highest share of the paper one pen may cover. Lower it if dense areas get shiny or overloaded." },
+    { key: "lambda", label: "Ink saving", min: 0, max: 0.05, step: 1e-3, def: 2e-3, tip: "Trades colour accuracy for fewer lines. 0 = most accurate." },
+    { key: "wL", label: "Lightness weight", min: 0.5, max: 4, step: 0.1, def: 1.5, tip: "Above 1 favours getting light and dark right over getting hue right." },
+    { key: "res", label: "Map cell mm", min: 0.25, max: 3, step: 0.05, def: 0.5, tip: "Size of one colour sample on paper. Smaller = more detail, slower." },
+    { key: "smooth", label: "Smoothing", min: 0, max: 6, step: 1, def: 1, tip: "Blurs each pen's density map by this many cells so density changes gradually." }
+  ], OUT = ["width", "offX", "offY", "reg", "regEvery", "regSize", "regGap", "bar", "barSize"], GK = ["feed", "travel", "header", "down", "up", "footer"], DEF = {
+    v: 2,
+    sub: "#ffffff",
+    pens: clone(BUILTIN_PENSETS["BIC Cristal 1.6 on white paper"].pens),
+    adj: Object.fromEntries(ADJ.map((a) => [a.key, a.def])),
+    mix: Object.fromEntries(MIX.map((a) => [a.key, a.def])),
+    style: Compose.defaultStyle(),
+    out: { width: 200, offX: 20, offY: 20, reg: 2, regEvery: 1, regSize: 8, regGap: 4, bar: 0, barSize: 10 },
+    g: { feed: 2e3, travel: 6e3, header: `G21
+G90
+M5`, down: `M3 S1000
+G4 P0.25`, up: `M5
+G4 P0.15`, footer: "M5" },
+    calRef: null,
+    cull: 3,
+    opt: { on: 1, order: 1, merge: 0.3, join: 2, ink: 15 },
+    guides: [],
+    skip: {},
+    dock: !1,
+    tab: "orig"
+  };
+  function migrateV1(o) {
+    let s = clone(DEF);
+    o.sub && (s.sub = String(o.sub)), Array.isArray(o.pens) && (s.pens = o.pens.map(cleanPen));
+    let oo = o.o || {};
+    for (let k of ["cMax", "lambda", "wL", "res", "smooth"]) oo[k] != null && (s.mix[k] = +oo[k]);
+    for (let k of ["bits", "minLen", "minGap"]) oo[k] != null && (s.style.params.dashes[k] = +oo[k]);
+    for (let k of OUT) oo[k] != null && (s.out[k] = +oo[k]);
+    if (o.g) for (let k of GK) o.g[k] != null && (s.g[k] = k === "feed" || k === "travel" ? +o.g[k] : String(o.g[k]));
+    return s.g.footer === `M5
+G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
+  }
+  var cleanPen = (q) => ({ name: String(q.name || "Pen").slice(0, 40), hex: /^#[0-9a-f]{6}$/i.test(q.hex) ? q.hex : "#808080", opacity: Math.max(0, Math.min(1, +q.opacity || 0)), width: Math.max(0.05, +q.width || 0.5), angle: ((+q.angle || 0) % 180 + 180) % 180 });
+  function normalize(x) {
+    let s = clone(DEF);
+    if (!x || typeof x != "object") return s;
+    if (x.v !== 2) return migrateV1(x);
+    s.sub = String(x.sub || s.sub), Array.isArray(x.pens) && x.pens.length && (s.pens = x.pens.map(cleanPen));
+    for (let g of ["adj", "mix", "out", "g", "opt"]) if (x[g]) for (let k in s[g]) x[g][k] != null && (s[g][k] = typeof s[g][k] == "number" ? +x[g][k] : String(x[g][k]));
+    x.style && (s.style = Compose.migrate(x.style));
+    if (Array.isArray(x.guides)) s.guides = x.guides.slice(0, 100).map((g) => g && Array.isArray(g.p) ? g.p.slice(0, 400).filter((q) => Array.isArray(q) && isFinite(+q[0]) && isFinite(+q[1])).map((q) => [+q[0], +q[1]]) : []).map((p, i) => ({ p, t: x.guides[i] && x.guides[i].t === 1 ? 1 : 0 })).filter((g) => g.p.length >= 4 && (g.p.length - 1) % 3 === 0);
+    if (x.cull != null && isFinite(+x.cull)) s.cull = Math.max(0, Math.min(50, +x.cull));
+    if (x.skip && typeof x.skip == "object") for (let k in x.skip) x.skip[k] === !0 && (s.skip[String(k).slice(0, 80)] = !0);
+    return s.calRef = x.calRef ?? null, s.dock = !!x.dock, s.tab = x.tab || "orig", s;
+  }
+  var S;
+  try {
+    S = normalize(JSON.parse(localStorage.getItem("chromahatch.v2")) || JSON.parse(localStorage.getItem("cplot.v1")));
+  } catch {
+    S = clone(DEF);
+  }
+  var persist = () => {
+    try {
+      localStorage.setItem("chromahatch.v2", JSON.stringify(S));
+    } catch {
+    }
+  }, img = null, imgName = "drawing", srcURL = null, result = null, dl = null, projId = null;
+  window.claude && window.claude.use && window.claude.use("downloads").then((d) => {
+    dl = d;
+  }).catch(() => {
+  });
+  var setStatus = (t) => {
+    $("status").textContent = t, $("status").style.color = "";
+  }, H_mm = () => img ? S.out.width * img.naturalHeight / img.naturalWidth : 0, VIEW_FOR = { pens: "mix", orig: "orig", mix: "mix", plot: "plot", export: "plot", cal: "cal" }, TITLES = { orig: "Image", mix: "Best possible colour mix", plot: "Plot preview", layer: "Pen layer" };
+  function setTab(t) {
+    S.tab = t, persist();
+    for (let b of $("tabs").children) b.setAttribute("aria-selected", b.dataset.t === t);
+    for (let g of document.querySelectorAll("#ctl > [data-g]")) g.hidden = g.dataset.g !== t;
+    $("styleBar").hidden = !["orig", "mix", "plot"].includes(t), $("calView").hidden = t !== "cal", $("stageView").hidden = t === "cal", t === "plot" && dial.draw(), t === "cal" && photoData && calDraw(), draw();
+  }
+  $("tabs").addEventListener("click", (e) => {
+    let b = e.target.closest("button");
+    b && setTab(b.dataset.t);
+  });
+  function placeDock() {
+    let panel = $("penPanel");
+    S.dock ? ($("dock").appendChild(panel), $("dock").hidden = !1, $("dockBtn").textContent = "Unpin") : (document.querySelector("[data-g=pens]").appendChild(panel), $("dock").hidden = !0, $("dockBtn").textContent = "Pin to side");
+    let ph = $("dockNote");
+    S.dock && !ph && (ph = document.createElement("div"), ph.id = "dockNote", ph.className = "card", ph.innerHTML = '<p class="note">The pen panel is pinned on the left.</p>', document.querySelector("[data-g=pens]").appendChild(ph)), !S.dock && ph && ph.remove();
+  }
+  $("dockBtn").onclick = () => {
+    S.dock = !S.dock, persist(), placeDock();
+  };
+  function renderPens() {
+    $("pens").innerHTML = S.pens.map((p, i) => `
+  <div class="pen" data-i="${i}">
+    <span class="grip" tabindex="0" role="button" aria-label="Drag to reorder ${esc(p.name)}; arrow keys move it" data-i="${i}">\u283F</span>
+    <input type="color" value="${esc(p.hex)}" data-i="${i}" data-k="hex" aria-label="Pen ${i + 1} colour">
+    <input type="text" value="${esc(p.name)}" data-i="${i}" data-k="name" aria-label="Pen ${i + 1} name">
+    <input type="number" min="0" max="100" step="5" value="${Math.round(p.opacity * 100)}" data-i="${i}" data-k="opacity" aria-label="Pen ${i + 1} opacity %">
+    <input type="number" min="0.05" max="3" step="0.01" value="${p.width}" data-i="${i}" data-k="width" aria-label="Pen ${i + 1} width mm">
+    <input type="number" min="0" max="180" step="1" value="${p.angle}" data-i="${i}" data-k="angle" aria-label="Pen ${i + 1} angle">
+    <button data-a="rm" data-i="${i}" aria-label="Remove pen ${i + 1}">\u2715</button>
+  </div>`).join(""), penLists();
+  }
+  function penLists() {
+    renderCalOpts(), renderLayerSel(), dial && dial.draw();
+  }
+  $("pens").addEventListener("input", (e) => {
+    let t = e.target, i = +t.dataset.i, k = t.dataset.k;
+    k && (S.pens[i][k] = k === "opacity" ? Math.max(0, Math.min(100, +t.value || 0)) / 100 : k === "width" ? Math.max(0.05, +t.value || 0.05) : k === "angle" ? ((+t.value || 0) % 180 + 180) % 180 : t.value, k !== "opacity" && k !== "width" && penLists(), persist(), invalidate());
+  });
+  $("pens").addEventListener("click", (e) => {
+    let b = e.target.closest("button[data-a=rm]");
+    if (b) {
+      if (S.pens.length < 2) {
+        setStatus("Keep at least one pen.");
+        return;
+      }
+      S.pens.splice(+b.dataset.i, 1), renderPens(), persist(), invalidate();
+    }
+  });
+  var drag = null;
+  $("pens").addEventListener("pointerdown", (e) => {
+    let g = e.target.closest(".grip");
+    g && (e.preventDefault(), drag = { row: g.closest(".pen") }, drag.row.classList.add("dragging"), $("pens").setPointerCapture(e.pointerId));
+  });
+  $("pens").addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    let after = [...$("pens").children].filter((r) => r !== drag.row).find((r) => {
+      let b = r.getBoundingClientRect();
+      return e.clientY < b.top + b.height / 2;
+    });
+    after ? $("pens").insertBefore(drag.row, after) : $("pens").appendChild(drag.row);
+  });
+  var endDrag = () => {
+    if (!drag) return;
+    drag.row.classList.remove("dragging");
+    let order = [...$("pens").children].map((r) => +r.dataset.i), moved = order.some((v, k) => v !== k);
+    S.pens = order.map((i) => S.pens[i]), drag = null, renderPens(), moved && (persist(), invalidate(), setStatus("Pen order changed."));
+  };
+  $("pens").addEventListener("pointerup", endDrag);
+  $("pens").addEventListener("pointercancel", endDrag);
+  $("pens").addEventListener("keydown", (e) => {
+    let g = e.target.closest(".grip");
+    if (!g || e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    let i = +g.dataset.i, j = i + (e.key === "ArrowUp" ? -1 : 1);
+    j < 0 || j >= S.pens.length || ([S.pens[i], S.pens[j]] = [S.pens[j], S.pens[i]], renderPens(), persist(), invalidate(), $("pens").querySelector(`.grip[data-i="${j}"]`).focus());
+  });
+  $("addPen").onclick = () => {
+    S.pens.push({ name: "Pen " + (S.pens.length + 1), hex: "#808080", opacity: 0, width: 0.32, angle: S.pens.length * 37 % 180 }), renderPens(), persist(), invalidate();
+  };
+  $("allApply").onclick = () => {
+    let o = $("allOp").value, w = $("allW").value;
+    if (o === "" && w === "") {
+      setStatus("Fill in opacity and/or width first.");
+      return;
+    }
+    S.pens.forEach((p) => {
+      o !== "" && (p.opacity = Math.max(0, Math.min(100, +o)) / 100), w !== "" && (p.width = Math.max(0.05, +w));
+    }), renderPens(), persist(), invalidate(), setStatus(`Applied to all ${S.pens.length} pens.`);
+  };
+  $("sub").addEventListener("input", (e) => {
+    S.sub = e.target.value, persist(), invalidate(), draw();
+  });
+  var dial = createDial($("dial"), {
+    pens: () => S.pens,
+    onChange: (ang) => {
+      S.pens.forEach((p, i) => {
+        p.angle = ang[i];
+      });
+      for (let el of document.querySelectorAll("[data-k=angle]")) el.value = S.pens[+el.dataset.i].angle;
+    },
+    onCommit: () => {
+      persist(), invalidate();
+    },
+    hint: (t) => {
+      $("dialHint").textContent = t;
+    }
+  });
+  $("dialEase").onclick = () => dial.ease();
+  $("dialUndo").onclick = () => dial.undo();
+  $("angHue").onclick = () => {
+    dial.animate(suggestAngles(S.pens, S.sub, "hue")), setStatus("Angles spread by hue: similar colours now cross at wide angles.");
+  };
+  $("angLight").onclick = () => {
+    dial.animate(suggestAngles(S.pens, S.sub, "light")), setStatus("Angles spread by lightness: pens of similar brightness now cross at wide angles.");
+  };
+  $("angHueG").onclick = () => {
+    dial.animate(suggestAngles(S.pens, S.sub, "hue", !0)), setStatus("Angles grouped by hue: similar colours now hatch in neighbouring directions.");
+  };
+  $("angLightG").onclick = () => {
+    dial.animate(suggestAngles(S.pens, S.sub, "light", !0)), setStatus("Angles grouped by lightness: pens of similar brightness now hatch in neighbouring directions.");
+  };
+  function renderAdj() {
+    $("adjust").innerHTML = ADJ.map((a) => `<div class="sl"><span>${a.label}</span><input type="range" id="a_${a.key}" min="${a.min}" max="${a.max}" step="${a.step}" value="${S.adj[a.key]}" aria-label="${a.label}"><output id="ao_${a.key}">${S.adj[a.key]}</output></div>`).join("");
+  }
+  $("adjust").addEventListener("input", (e) => {
+    let k = e.target.id.slice(2);
+    k in S.adj && (S.adj[k] = +e.target.value, $("ao_" + k).textContent = e.target.value, persist(), invalidate(), scheduleOrig());
+  });
+  $("adjReset").onclick = () => {
+    for (let a of ADJ) S.adj[a.key] = a.def;
+    renderAdj(), persist(), invalidate(), scheduleOrig();
+  };
+  function adjust(src, w, h, a, Wmm) {
+    let out = new Uint8ClampedArray(src.length), k = 1 + a.contrast / 100, b = a.bright / 200, s = 1 + a.sat / 100, g = 1 / a.gamma, lut = new Float32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let v = (i / 255 - 0.5) * k + 0.5 + b;
+      v = Math.max(0, Math.min(1, v)), lut[i] = Math.pow(v, g);
+    }
+    for (let i = 0; i < src.length; i += 4) {
+      let r = lut[src[i]], gg = lut[src[i + 1]], bb = lut[src[i + 2]], l = 0.2126 * r + 0.7152 * gg + 0.0722 * bb;
+      out[i] = (l + (r - l) * s) * 255, out[i + 1] = (l + (gg - l) * s) * 255, out[i + 2] = (l + (bb - l) * s) * 255, out[i + 3] = src[i + 3];
+    }
+    let rad = Math.round(a.soften * w / Wmm);
+    if (rad >= 1) {
+      let tmp = new Float32Array(w * h * 3);
+      for (let y = 0; y < h; y++) for (let c = 0; c < 3; c++) {
+        let acc = 0, n = 0;
+        for (let x = -rad; x < w; x++)
+          x + rad < w && (acc += out[(y * w + x + rad) * 4 + c], n++), x - rad - 1 >= 0 && (acc -= out[(y * w + x - rad - 1) * 4 + c], n--), x >= 0 && (tmp[(y * w + x) * 3 + c] = acc / n);
+      }
+      for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) {
+        let acc = 0, n = 0;
+        for (let y = -rad; y < h; y++)
+          y + rad < h && (acc += tmp[((y + rad) * w + x) * 3 + c], n++), y - rad - 1 >= 0 && (acc -= tmp[((y - rad - 1) * w + x) * 3 + c], n--), y >= 0 && (out[(y * w + x) * 4 + c] = acc / n);
+      }
+    }
+    return out;
+  }
+  var origSrc = null, origAdj = null, origPending = !1;
+  function buildOrigSrc() {
+    let k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k), c.height = Math.round(img.naturalHeight * k);
+    let x = c.getContext("2d");
+    x.fillStyle = S.sub, x.fillRect(0, 0, c.width, c.height), x.drawImage(img, 0, 0, c.width, c.height), origSrc = x.getImageData(0, 0, c.width, c.height), origAdj = null;
+  }
+  function scheduleOrig() {
+    origPending || !img || (origPending = !0, requestAnimationFrame(() => {
+      origPending = !1, origAdj = null, draw();
+    }));
+  }
+  function getOrigCanvas() {
+    if (!origAdj) {
+      let d = adjust(origSrc.data, origSrc.width, origSrc.height, S.adj, S.out.width), c = document.createElement("canvas");
+      c.width = origSrc.width, c.height = origSrc.height, c.getContext("2d").putImageData(new ImageData(d, origSrc.width, origSrc.height), 0, 0), origAdj = c;
+    }
+    return origAdj;
+  }
+  var drop = $("drop");
+  drop.onclick = () => $("file").click();
+  drop.onkeydown = (e) => {
+    (e.key === "Enter" || e.key === " ") && (e.preventDefault(), $("file").click());
+  };
+  for (let el of [drop, $("stage")])
+    el.addEventListener("dragover", (e) => {
+      e.preventDefault(), drop.classList.add("on");
+    }), el.addEventListener("dragleave", () => drop.classList.remove("on")), el.addEventListener("drop", (e) => {
+      e.preventDefault(), drop.classList.remove("on");
+      let f = e.dataTransfer.files[0];
+      f && f.type.startsWith("image/") && readImage(f);
+    });
+  $("file").onchange = (e) => {
+    let f = e.target.files[0];
+    f && readImage(f), e.target.value = "";
+  };
+  function readImage(f) {
+    let r = new FileReader();
+    r.onload = () => setImage(r.result, f.name || "drawing"), r.onerror = () => setStatus("Could not read that file."), r.readAsDataURL(f);
+  }
+  function setImage(url, name) {
+    return new Promise((res) => {
+      let im = new Image();
+      im.onload = () => {
+        img = im, srcURL = url, imgName = String(name).replace(/\.[^.]+$/, "").replace(/[^\p{L}\p{N} ._-]/gu, "_") || "drawing", result = null, showResults(), buildOrigSrc(), drop.textContent = `${name} \u2014 ${im.naturalWidth}\xD7${im.naturalHeight} px`, syncHeight(), updateRegNote(), draw(), setStatus("Image loaded. Press Generate."), res(!0);
+      }, im.onerror = () => {
+        setStatus("Could not read that image."), res(!1);
+      }, im.src = url;
+    });
+  }
+  function numField(id, f, val) {
+    return `<label title="${esc(f.tip || "")}">${esc(f.label)}<input type="number" id="${id}" min="${f.min ?? ""}" max="${f.max ?? ""}" step="${f.step ?? "any"}" value="${val}"></label>`;
+  }
+  function renderMix() {
+    $("mixFields").innerHTML = MIX.map((f) => numField("m_" + f.key, f, S.mix[f.key])).join("");
+  }
+  $("mixFields").addEventListener("input", (e) => {
+    let k = e.target.id.slice(2);
+    k in S.mix && (S.mix[k] = +e.target.value, persist(), invalidate());
+  });
+  function renderLayerSel() {
+    let k = $("layerSel").value;
+    $("layerSel").innerHTML = '<option value="mix">All pens mixed</option>' + S.pens.map((p, i) => `<option value="${i}">Layer: ${i + 1}. ${esc(p.name)}</option>`).join(""), k && [...$("layerSel").options].some((o) => o.value === k) && ($("layerSel").value = k);
+  }
+  $("layerSel").onchange = () => draw();
+  // Hatch style = Direction + Layout + Mark. The Style menu offers presets; any other combination shows as Custom.
+  var SLOTS = [["dir", "Direction", Compose.DIRS], ["layout", "Layout", Compose.LAYOUTS], ["mark", "Mark", Compose.MARKS]];
+  var presetOf = () => Compose.PRESETS.find((p) => p.dir === S.style.dir && p.layout === S.style.layout && p.mark === S.style.mark);
+  function paramHTML(c, P, regions, C) {
+    return c.params.filter((p) => (!p.regions || regions) && (!p.layouts || p.layouts.includes(C.layout.id)) && (!p.marks || p.marks.includes(C.mark.id))).map((p) => {
+      let a = `data-c="${c.id}" data-p="${p.key}"`, t = esc(p.tip || "");
+      return p.type === "range" ? `<label class="rng" title="${t}"><span>${esc(p.label)}<output data-o="${c.id}.${p.key}">${P[p.key]}${esc(p.unit || "")}</output></span><input type="range" ${a} min="${p.min}" max="${p.max}" step="${p.step ?? 1}" value="${P[p.key]}"></label>` : p.type === "select" ? `<label title="${t}">${esc(p.label)}<select ${a}>${p.options.map(([v, l]) => `<option value="${v}" ${+P[p.key] === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>` : `<label title="${t}">${esc(p.label)}<input type="number" ${a} min="${p.min ?? ""}" max="${p.max ?? ""}" step="${p.step ?? "any"}" value="${P[p.key]}"></label>`;
+    }).join("");
+  }
+  function renderStyle() {
+    let C0 = Compose.resolve(S.style);
+    C0.dir.onlyLayout && S.style.layout !== C0.dir.onlyLayout && (S.style.layout = C0.dir.onlyLayout);
+    let pr = presetOf(), C = Compose.resolve(S.style), regions = !!C.dir.regions && C.layout.id === "rows";
+    $("styleSel").innerHTML = Compose.PRESETS.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("") + (pr ? "" : '<option value="custom">Custom</option>'), $("styleSel").value = pr ? pr.id : "custom";
+    $("slots").innerHTML = SLOTS.map(([k, label, L]) => {
+      let c = C[k], P = S.style.params[c.id] || (S.style.params[c.id] = Compose.defaults(c));
+      return `<div class="slot"><label>${label}<select data-slot="${k}" ${L.length < 2 ? "disabled" : ""}>${L.map((x) => `<option value="${x.id}" ${x.id === c.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label><p class="note">${esc(c.blurb || "")}${L.length < 2 ? " More options coming." : ""}</p><div class="g2">${paramHTML(c, P, regions, C)}</div></div>`;
+    }).join(""), $("dialCard").hidden = !1, $("fieldRow").hidden = !(C.dir.field || C.dir.flow), renderGuideBar();
+  }
+  $("showField").onchange = () => draw();
+  $("styleSel").onchange = () => {
+    let p = Compose.PRESETS.find((x) => x.id === $("styleSel").value);
+    p && (S.style.dir = p.dir, S.style.layout = p.layout, S.style.mark = p.mark), renderStyle(), persist(), invalidate();
+  };
+  $("slots").addEventListener("change", (e) => {
+    let k = e.target.dataset.slot;
+    k && (S.style[k] = e.target.value, renderStyle(), persist(), invalidate());
+  });
+  $("slots").addEventListener("input", (e) => {
+    let c = e.target.dataset.c, k = e.target.dataset.p;
+    if (!c || !k) return;
+    S.style.params[c][k] = +e.target.value, persist(), invalidate();
+    let o = $("slots").querySelector(`output[data-o="${c}.${k}"]`), comp = [...Compose.DIRS, ...Compose.LAYOUTS, ...Compose.MARKS].find((x) => x.id === c), pd = comp && comp.params.find((q) => q.key === k);
+    o && (o.textContent = e.target.value + (pd && pd.unit || ""));
+  });
+  var aspect = () => img ? img.naturalWidth / img.naturalHeight : null;
+  function syncHeight() {
+    let a = aspect();
+    $("o_height").value = a ? Math.round(S.out.width / a * 10) / 10 : "", $("o_height").disabled = !a, $("o_height").placeholder = a ? "" : "needs image";
+  }
+  function syncOut() {
+    for (let k of OUT) $("o_" + k).value = S.out[k];
+    for (let k of GK) $("g_" + k).value = S.g[k];
+    typeof syncOpt == "function" && syncOpt();
+    syncHeight();
+  }
+  for (let k of OUT) $("o_" + k).addEventListener("input", (e) => {
+    S.out[k] = +e.target.value, persist(), updateRegNote(), k === "width" ? (syncHeight(), invalidate(), origAdj = null) : draw();
+  });
+  for (let k of GK) $("g_" + k).addEventListener("input", (e) => {
+    S.g[k] = k === "feed" || k === "travel" ? +e.target.value : e.target.value, persist(), result && renderStats();
+  });
+  $("o_height").addEventListener("input", (e) => {
+    let a = aspect(), h = +e.target.value;
+    !a || !(h > 0) || (S.out.width = Math.round(h * a * 10) / 10, $("o_width").value = S.out.width, persist(), invalidate(), updateRegNote());
+  });
+  // Pen culling: a pen is left out when it has no lines, or when the user unticked it (remembered per pen colour + name).
+  var penKey = (l) => l.hex + "|" + l.name, hasLines = (l) => !!(l.segs && l.segs.length), kept = (l) => hasLines(l) && !S.skip[penKey(l)];
+  var markPen = () => {
+    if (!result) return 0;
+    let i = result.layers.findIndex(kept);
+    return i < 0 ? 0 : i;
+  };
+  // Final drawing order for pen i: marks/colour bar, then the optimised lines. Cached per result + settings.
+  var planCache = { res: null, key: "", segs: [], info: [] };
+  function planned(i) {
+    let o = S.opt, key = JSON.stringify([o, S.out, markPen()]);
+    (planCache.res !== result || planCache.key !== key) && (planCache = { res: result, key, segs: [], info: [] });
+    if (planCache.segs[i]) return planCache.segs[i];
+    let l = result.layers[i], ex = extras(i, result.W, result.H, result.layers), body = l.segs, info = { joins: 0, merges: 0 };
+    if (o.on && body.length) {
+      let m = result.maps[i], mw = result.mw, mh = result.mh, sx = mw / result.W, sy = mh / result.H, last = ex.length ? ex[ex.length - 1] : null;
+      let r = Paths.optimise(body, { order: o.order ? "near" : "keep", merge: o.merge, join: o.join, ink: o.ink / 100, start: last ? [last[2], last[3]] : [0, 0],
+        inkAt: (x, y) => m ? m[Math.min(mh - 1, Math.max(0, y * sy | 0)) * mw + Math.min(mw - 1, Math.max(0, x * sx | 0))] : 1 });
+      body = r.segs, info = { joins: r.joins, merges: r.merges };
+    }
+    return planCache.info[i] = info, planCache.segs[i] = [...ex, ...body];
+  }
+  var keptIdx = () => result ? result.layers.map((l, i) => kept(l) ? i : -1).filter((i) => i >= 0) : [];
+  function extras(i, W, H, pens) {
+    let out = [];
+    if (S.out.reg && (S.out.regEvery || i === markPen()) && out.push(...core_default.regMarks(W, H, S.out.reg, S.out.regSize, S.out.regGap).segs), S.out.bar) {
+      let p = pens[i], b = S.out.barSize, sp = 2, d = (S.out.reg ? S.out.regGap + (S.out.reg === 6 ? 0 : S.out.regSize) : 0) + 4, ho = { angle: p.angle, pitch: Math.max(0.1, p.width), phase: 0.5, bits: 4, minLen: 0, minGap: 0, hyst: 0 }, pos = S.out.bar === 1 ? [[W + d, i * (b + sp)], [W + d + b + sp, i * (b + sp)]] : [[i * (b + sp), H + d], [i * (b + sp), H + d + b + sp]];
+      out.push(...core_default.hatch(() => 1, pos[0][0], pos[0][1], b, b, ho), ...core_default.hatch(() => 0.5, pos[1][0], pos[1][1], b, b, ho));
+    }
+    return out;
+  }
+  function bounds(lists2, W, H) {
+    let x0 = 0, y0 = 0, x1 = W, y1 = H;
+    for (let l of lists2) for (let [a, b, c, d] of l)
+      x0 = Math.min(x0, a, c), y0 = Math.min(y0, b, d), x1 = Math.max(x1, a, c), y1 = Math.max(y1, b, d);
+    return [x0, y0, x1, y1];
+  }
+  function updateRegNote() {
+    if (!img) {
+      $("regNote").textContent = 'Marks and the colour bar go outside the image. With "every pen", each pen redraws the marks, so a shifted layer shows at once.';
+      return;
+    }
+    let W = S.out.width, H = H_mm(), bb = bounds(S.pens.map((_, i) => extras(i, W, H, S.pens)), W, H), t = "";
+    if (S.out.reg) {
+      let m = core_default.regMarks(W, H, S.out.reg, S.out.regSize, S.out.regGap);
+      t += `Re-zero point: ${m.refName}, at X${(S.out.offX + m.ref[0]).toFixed(1)} Y${(S.out.offY + H - m.ref[1]).toFixed(1)} mm. `;
+    }
+    t += `Plot area ${(bb[2] - bb[0]).toFixed(0)} \xD7 ${(bb[3] - bb[1]).toFixed(0)} mm, X${(S.out.offX + bb[0]).toFixed(1)}\u2013${(S.out.offX + bb[2]).toFixed(1)}, Y${(S.out.offY + H - bb[3]).toFixed(1)}\u2013${(S.out.offY + H - bb[1]).toFixed(1)}.`, (S.out.offX + bb[0] < 0 || S.out.offY + H - bb[3] < 0) && (t += " Warning: part of it falls below zero; raise offset X or Y."), $("regNote").textContent = t;
+  }
+  var lastG = "g_header";
+  for (let k of ["header", "down", "up", "footer"]) $("g_" + k).addEventListener("focus", () => {
+    lastG = "g_" + k;
+  });
+  $("grefBody").innerHTML = GREF.map((g) => `<h3 style="margin:12px 0 4px">${esc(g.group)}</h3><table><tbody>${g.items.map(([c, d, used], i) => `<tr><td>${esc(c)}</td><td>${esc(d)} ${used ? '<span class="used">used</span>' : ""}</td><td><button data-code="${esc(c)}" style="min-height:30px">Add</button></td></tr>`).join("")}</tbody></table>`).join("");
+  $("grefBtn").onclick = () => {
+    $("grefModal").hidden = !1, $("grefClose").focus();
+  };
+  $("grefClose").onclick = () => {
+    $("grefModal").hidden = !0;
+  };
+  $("grefModal").addEventListener("click", (e) => {
+    if (e.target === $("grefModal")) {
+      $("grefModal").hidden = !0;
+      return;
+    }
+    let b = e.target.closest("button[data-code]");
+    if (!b) return;
+    let code = b.dataset.code.split(" / ")[0].replace(/\.\./g, "").trim(), ta = $(lastG), key = lastG.slice(2);
+    ta.value = (ta.value.trim() ? ta.value.replace(/\s*$/, `
+`) : "") + code, S.g[key] = ta.value, persist(), setStatus(`Added "${code}" to ${key}. Fill in any values it needs.`);
+  });
+  var worker = null, runId = 0;
+  function invalidate() {
+    result && (result.stale = !0, $("go").classList.add("stale"));
+  }
+  function prog(v) {
+    $("progBar").style.width = (v * 100).toFixed(1) + "%";
+  }
+  $("go").onclick = async () => {
+    if (!img) {
+      setStatus("Load an image on the Image tab first."), setTab("orig");
+      return;
+    }
+    let W = S.out.width, H = H_mm(), mw = Math.max(8, Math.round(W / S.mix.res)), mh = Math.max(8, Math.round(H / S.mix.res)), cap = 900 / Math.max(mw, mh);
+    cap < 1 && (mw = Math.round(mw * cap), mh = Math.round(mh * cap));
+    let c = document.createElement("canvas");
+    c.width = mw, c.height = mh;
+    let cx = c.getContext("2d");
+    cx.imageSmoothingQuality = "high", cx.fillStyle = S.sub, cx.fillRect(0, 0, mw, mh), cx.drawImage(img, 0, 0, mw, mh);
+    let rgba = adjust(cx.getImageData(0, 0, mw, mh).data, mw, mh, S.adj, W), pens = clone(S.pens), id = ++runId, t0 = performance.now(), msg = { type: "run", id, rgba, mw, mh, pens, sub: S.sub, mix: { ...S.mix }, style: clone(S.style), guides: clone(S.guides), W, H };
+    setStatus("Solving pen coverages\u2026"), prog(0);
+    let finish = (r) => {
+      id === runId && (result = {
+        W,
+        H,
+        mw,
+        mh,
+        maps: r.maps,
+        ideal: r.ideal,
+        field: r.field || null,
+        sub: S.sub,
+        stale: !1,
+        layers: pens.map((p, i) => {
+          let f = r.layers[i], segs = [];
+          for (let k = 0; k < f.length; k += 4) segs.push([f[k], f[k + 1], f[k + 2], f[k + 3]]);
+          return { ...p, segs };
+        })
+      }, $("go").classList.remove("stale"), prog(1), showResults(), setStatus(`Done in ${((performance.now() - t0) / 1e3).toFixed(1)} s \xB7 ${r.unique} distinct colours solved \xB7 ${W.toFixed(0)} \xD7 ${H.toFixed(0)} mm.`), S.tab === "orig" ? setTab("plot") : draw());
+    }, inline = async () => {
+      try {
+        finish(await runPipeline(msg, async (v, l) => {
+          prog(v), setStatus(l + "\u2026"), await new Promise((r) => setTimeout(r, 0));
+        }));
+      } catch (err) {
+        setStatus("Failed: " + err.message);
+      }
+    };
+    try {
+      worker && worker.terminate();
+      let src = typeof __WORKER_SRC__ < "u" ? __WORKER_SRC__ : null;
+      if (!src) throw new Error("no worker source");
+      worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+      let alive = !1;
+      worker.onmessage = (e) => {
+        alive = !0;
+        let m = e.data;
+        m.id === runId && (m.type === "progress" ? (prog(m.v), setStatus(m.label + "\u2026")) : m.type === "done" ? finish(m) : m.type === "error" && setStatus("Failed: " + m.message));
+      }, worker.onerror = (e) => {
+        alive ? setStatus("Failed: " + (e.message || "worker error")) : (e.preventDefault && e.preventDefault(), worker.terminate(), worker = null, inline());
+      }, worker.postMessage(msg);
+    } catch {
+      inline();
+    }
+  };
+  var dwell = () => ((S.g.down + `
+` + S.g.up).match(/G4\s*P\s*([\d.]+)/gi) || []).reduce((s, x) => s + parseFloat(x.replace(/G4\s*P\s*/i, "")), 0), fmtT = (s) => s < 3600 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h";
+  function showResults() {
+    $("noResult").hidden = !!result, $("resBody").hidden = !result, result && renderStats();
+  }
+  function renderStats() {
+    let ink = result.layers.map((l) => l.segs.reduce((t, [a, b, c, d]) => t + Math.hypot(c - a, d - b), 0)), all = ink.reduce((a, b) => a + b, 0) || 1, tot = { n: 0, draw: 0, secs: 0 }, sparse = 0;
+    let rows = result.layers.map((l, i) => {
+      let share = ink[i] / all * 100, zero = !hasLines(l), sp = !zero && share < S.cull, on = kept(l);
+      sp && sparse++;
+      let s2 = core_default.stats(planned(i), S.g.feed, S.g.travel, dwell());
+      on && (tot.lifts = (tot.lifts || 0) + s2.lifts, tot.tL = (tot.tL || 0) + s2.tLift, tot.tM = (tot.tM || 0) + s2.tMove, tot.tD = (tot.tD || 0) + s2.tDraw, tot.joins = (tot.joins || 0) + planCache.info[i].joins);
+      on && (tot.n += s2.n, tot.draw += s2.draw, tot.secs += s2.secs);
+      let tag = zero ? `<span class="cull zero" title="This pen got no lines (registration marks not counted), so it is always left out.">no lines</span>` : sp ? `<span class="cull" title="Less than ${S.cull}% of all ink. Skipping it saves a pen change; the colours it adds will be slightly off.">sparse · ${share < 0.1 ? "<0.1" : share.toFixed(1)}%</span>` : "";
+      return `<tr class="${on ? "" : "off"}"><td><input type="checkbox" data-plot="${i}" ${on ? "checked" : ""} ${zero ? "disabled" : ""} aria-label="Plot ${esc(l.name)}" style="min-height:auto"></td><td><span class="sw" style="background:${esc(l.hex)}"></span>${esc(l.name)}${tag}</td><td class="n">${s2.lifts}</td><td class="n">${(s2.draw / 1e3).toFixed(1)}</td><td class="n" title="drawing ${fmtT(s2.tDraw)} · travel ${fmtT(s2.tMove)} · lifts ${fmtT(s2.tLift)}">${on ? fmtT(s2.secs) : "—"}</td></tr>`;
+    });
+    let nk = keptIdx().length;
+    rows.push(`<tr><td></td><td><strong>Total, ${nk} of ${result.layers.length} pens</strong></td><td class="n">${tot.lifts || 0}</td><td class="n">${(tot.draw / 1e3).toFixed(1)}</td><td class="n"><strong>${fmtT(tot.secs)}</strong></td></tr>`), $("statBody").innerHTML = rows.join("");
+    $("copySel").innerHTML = keptIdx().map((i) => `<option value="${i}">${i + 1}. ${esc(result.layers[i].name)}</option>`).join("");
+    $("cullPct").value = S.cull;
+    $("pNote").textContent = tot.secs ? `Time split for ticked pens: drawing ${fmtT(tot.tD || 0)}, travel ${fmtT(tot.tM || 0)}, pen lifts ${fmtT(tot.tL || 0)} (${tot.lifts || 0} lifts × ${dwell().toFixed(2)} s from the G4 pauses in your pen up/down codes).${S.opt.on ? ` ${tot.joins || 0} pen-down connectors added.` : ""}` : "";
+    let zeros = result.layers.filter((l) => !hasLines(l)).length;
+    $("cullNote").textContent = (sparse ? `${sparse} pen${sparse > 1 ? "s use" : " uses"} less than ${S.cull}% of the ink: marked "sparse". Untick to skip ${sparse > 1 ? "them" : "it"}; it's your call. ` : `No pen is under ${S.cull}% of the ink. `) + (zeros ? `${zeros} pen${zeros > 1 ? "s have" : " has"} no lines and ${zeros > 1 ? "are" : "is"} left out automatically.` : "");
+  }
+  $("statBody").addEventListener("change", (e) => {
+    let i = e.target.dataset.plot;
+    if (i == null || !result) return;
+    let l = result.layers[+i];
+    e.target.checked ? delete S.skip[penKey(l)] : S.skip[penKey(l)] = !0, persist(), renderStats(), invalidPaths(), draw();
+  });
+  function syncOpt() {
+    $("p_on").checked = !!S.opt.on, $("p_order").value = S.opt.order ? "1" : "0";
+    for (let k of ["merge", "join", "ink"]) $("p_" + k).value = S.opt[k];
+    $("pOpts").style.opacity = S.opt.on ? 1 : 0.5;
+  }
+  syncOpt();
+  $("osec").addEventListener("input", (e) => {
+    let id = e.target.id;
+    if (!id.startsWith("p_")) return;
+    let k = id.slice(2);
+    k === "on" ? S.opt.on = e.target.checked ? 1 : 0 : S.opt[k] = Math.max(0, +e.target.value || 0), $("pOpts").style.opacity = S.opt.on ? 1 : 0.5, persist(), result && (renderStats(), draw());
+  });
+  $("cullPct").addEventListener("input", (e) => {
+    S.cull = Math.max(0, Math.min(50, +e.target.value || 0)), persist(), result && renderStats();
+  });
+  $("cullApply").onclick = () => {
+    if (!result) return;
+    let ink = result.layers.map((l) => l.segs.reduce((t, [a, b, c, d]) => t + Math.hypot(c - a, d - b), 0)), all = ink.reduce((a, b) => a + b, 0) || 1, n = 0;
+    result.layers.forEach((l, i) => { hasLines(l) && ink[i] / all * 100 < S.cull && (S.skip[penKey(l)] = !0, n++); });
+    persist(), renderStats(), invalidPaths(), draw(), setStatus(n ? `Skipping ${n} sparse pen${n > 1 ? "s" : ""}. Tick them again to bring them back.` : "No sparse pens to skip.");
+  };
+  $("cullAll").onclick = () => {
+    if (!result) return;
+    result.layers.forEach((l) => delete S.skip[penKey(l)]), persist(), renderStats(), invalidPaths(), draw(), setStatus("All pens with lines will be plotted.");
+  };
+  var ro = new ResizeObserver(() => draw());
+  ro.observe($("stage"));
+  // Preview zoom: Z.z = scale, Z.tx/ty = offset in canvas pixels. Reset when the view or result changes.
+  var Z = { z: 1, tx: 0, ty: 0, key: "" }, pathCache = null, rafId = 0;
+  function invalidPaths() { pathCache = null; }
+  var redraw = () => { rafId || (rafId = requestAnimationFrame(() => { rafId = 0, draw(); })); };
+  function clampZ() {
+    let cv = $("cv");
+    Z.z = Math.max(1, Math.min(20, Z.z)), Z.tx = Math.min(0, Math.max(cv.width * (1 - Z.z), Z.tx)), Z.ty = Math.min(0, Math.max(cv.height * (1 - Z.z), Z.ty));
+  }
+  function zoomAt(f, mx, my) {
+    let z0 = Z.z;
+    Z.z = Math.max(1, Math.min(20, Z.z * f)), Z.tx = mx - (mx - Z.tx) * Z.z / z0, Z.ty = my - (my - Z.ty) * Z.z / z0, clampZ(), redraw();
+  }
+  {
+    let cv = $("cv"), pts = new Map(), pinch = 0, dpr = () => window.devicePixelRatio || 1, at = (e) => { let r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+    cv.addEventListener("wheel", (e) => { e.preventDefault(); let [mx, my] = at(e); zoomAt(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), mx, my); }, { passive: !1 });
+    cv.addEventListener("pointerdown", (e) => { cv.setPointerCapture(e.pointerId), pts.set(e.pointerId, at(e)), cv.classList.add("drag"); if (pts.size === 2) { let [a, b] = [...pts.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
+    cv.addEventListener("pointermove", (e) => {
+      if (!pts.has(e.pointerId)) return;
+      let p0 = pts.get(e.pointerId), p1 = at(e);
+      if (pts.size === 1) Z.tx += p1[0] - p0[0], Z.ty += p1[1] - p0[1], clampZ(), redraw();
+      pts.set(e.pointerId, p1);
+      if (pts.size === 2) { let [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); pinch && zoomAt(d / pinch, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2), pinch = d; }
+    });
+    let up = (e) => { pts.delete(e.pointerId), pts.size < 2 && (pinch = 0), pts.size || cv.classList.remove("drag"); };
+    cv.addEventListener("pointerup", up), cv.addEventListener("pointercancel", up);
+    cv.addEventListener("dblclick", () => { Z.z = 1, Z.tx = Z.ty = 0, redraw(); });
+    $("zIn").onclick = () => zoomAt(1.6, cv.width / 2, cv.height / 2), $("zOut").onclick = () => zoomAt(1 / 1.6, cv.width / 2, cv.height / 2), $("zFit").onclick = () => { Z.z = 1, Z.tx = Z.ty = 0, redraw(); };
+  }
+  // ---------- Guide editor ----------
+  // Guides are stored normalised to the image (u, v in 0..1). GV maps them to unzoomed canvas pixels for the current view.
+  var GV = null, GE = { on: !1, sel: -1, stroke: null, drag: null, undo: [], type: 0 };
+  var gToC = (u, v) => [GV.x0 + u * GV.sx, GV.y0 + v * GV.sy], gScreen = (u, v) => { let [X, Y] = gToC(u, v); return [X * Z.z + Z.tx, Y * Z.z + Z.ty]; };
+  var gFromScreen = (px, py) => [((px - Z.tx) / Z.z - GV.x0) / GV.sx, ((py - Z.ty) / Z.z - GV.y0) / GV.sy];
+  function gSnap() { GE.undo.push(JSON.stringify(S.guides)), GE.undo.length > 60 && GE.undo.shift(); }
+  function gChanged() { persist(), invalidate(), renderGuideBar(), redraw(); }
+  function renderGuideBar() {
+    if (typeof GE == "undefined" || !GE || !$("gDraw")) return;
+    let n = S.guides.length;
+    $("gDraw").setAttribute("aria-pressed", GE.on ? "true" : "false"), $("gDraw").textContent = GE.on ? "Done drawing" : "Draw guides";
+    $("gUndo").disabled = !GE.undo.length, $("gDel").disabled = GE.sel < 0, $("gClear").disabled = !n;
+    let C = Compose.resolve(S.style), used = (C.dir.id === "patches" || C.dir.id === "flow") && +S.style.params[C.dir.id].guide > 0;
+    $("gType").textContent = GE.type ? "New: crossing" : "New: following", $("gType").className = GE.type ? "gt-x" : "gt-f";
+    $("gInfo").textContent = `${n} guide${n === 1 ? "" : "s"}` + (n && !used ? " \u00b7 not used: set Direction to Edge patches or Edge flow" : "") + (n && used && result && result.stale ? " \u00b7 press Generate" : "");
+    $("cv").classList.toggle("gdraw", GE.on);
+  }
+  function gHit(px, py) {
+    let dpr = window.devicePixelRatio || 1, r = 11 * dpr;
+    if (GE.sel >= 0 && S.guides[GE.sel]) {
+      let P = S.guides[GE.sel].p;
+      for (let i = 0; i < P.length; i++) { let [x, y] = gScreen(...P[i]); if (Math.hypot(x - px, y - py) < r) return { g: GE.sel, i }; }
+    }
+    for (let g = S.guides.length - 1; g >= 0; g--) {
+      let P = S.guides[g].p.map((q) => gScreen(...q));
+      for (let q of Bez.flatten(P, 16)) if (Math.hypot(q[0] - px, q[1] - py) < 9 * dpr) return { g, i: -1 };
+    }
+    return null;
+  }
+  {
+    let cv = $("cv"), at = (e) => { let r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; }, active = null;
+    cv.addEventListener("pointerdown", (e) => {
+      if (!GE.on || !GV || e.button !== 0 || active != null || !e.isPrimary) return;
+      e.stopImmediatePropagation(), cv.setPointerCapture(e.pointerId), active = e.pointerId;
+      let [px, py] = at(e), h = gHit(px, py);
+      if (h && h.i >= 0) { gSnap(), GE.drag = { ...h, last: gFromScreen(px, py) }; return; }
+      if (h) { GE.sel = h.g, GE.type = S.guides[h.g].t ? 1 : 0, GE.drag = null, GE.stroke = null, renderGuideBar(), redraw(); return; }
+      GE.stroke = [[px, py]], GE.sel = -1, renderGuideBar();
+    }, { capture: !0 });
+    cv.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== active) return;
+      e.stopImmediatePropagation();
+      let [px, py] = at(e);
+      if (GE.drag) {
+        let q = gFromScreen(px, py), d = [q[0] - GE.drag.last[0], q[1] - GE.drag.last[1]], P = S.guides[GE.drag.g].p, i = GE.drag.i;
+        for (let j of i % 3 === 0 ? [i - 1, i, i + 1] : [i]) P[j] && (P[j] = [P[j][0] + d[0], P[j][1] + d[1]]);
+        GE.drag.last = q, redraw();
+      } else if (GE.stroke) GE.stroke.push([px, py]), redraw();
+    }, { capture: !0 });
+    let end = (e) => {
+      if (e.pointerId !== active) return;
+      e.stopImmediatePropagation(), active = null;
+      if (GE.drag) { GE.drag = null, gChanged(); return; }
+      if (GE.stroke) {
+        let dpr = window.devicePixelRatio || 1, pts = GE.stroke.map(([x, y]) => [(x - Z.tx) / Z.z, (y - Z.ty) / Z.z]), c = Bez.fit(pts, 2.5 * dpr / Z.z);
+        GE.stroke = null;
+        if (c && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) > 8 * dpr / Z.z) {
+          gSnap(), S.guides.push({ p: c.map(([X, Y]) => [(X - GV.x0) / GV.sx, (Y - GV.y0) / GV.sy]), t: GE.type }), GE.sel = S.guides.length - 1, gChanged();
+        } else redraw();
+      }
+    };
+    cv.addEventListener("pointerup", end, { capture: !0 }), cv.addEventListener("pointercancel", end, { capture: !0 });
+    $("gDraw").onclick = () => { GE.on = !GE.on, GE.on || (GE.sel = -1), renderGuideBar(), redraw(); };
+    $("gUndo").onclick = () => { let u = GE.undo.pop(); u && (S.guides = JSON.parse(u), GE.sel = -1, gChanged()); };
+    let del = () => { GE.sel >= 0 && (gSnap(), S.guides.splice(GE.sel, 1), GE.sel = -1, gChanged()); };
+    $("gDel").onclick = del;
+    // guide type: following (pink, lines run along it) or crossing (purple, lines run across it); also flips the selected guide
+    $("gType").onclick = () => {
+      GE.type = GE.type ? 0 : 1;
+      GE.sel >= 0 && S.guides[GE.sel] && (gSnap(), S.guides[GE.sel].t = GE.type, gChanged());
+      renderGuideBar(), redraw();
+    };
+    $("gClear").onclick = () => { S.guides.length && (gSnap(), S.guides = [], GE.sel = -1, gChanged(), setStatus("All guides removed. Undo brings them back.")); };
+    document.addEventListener("keydown", (e) => { if ((e.key === "Delete" || e.key === "Backspace") && GE.on && GE.sel >= 0 && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) e.preventDefault(), del(); });
+  }
+  function drawGuides(x, view) {
+    let dpr = window.devicePixelRatio || 1, zz = Z.z;
+    if (!GV || !(GE.on || view === "orig" || view === "plot" && $("showField").checked && !$("fieldRow").hidden)) return;
+    x.save(), x.setTransform(Z.z, 0, 0, Z.z, Z.tx, Z.ty), x.lineCap = x.lineJoin = "round";
+    S.guides.forEach((g, gi) => {
+      let P = g.p.map((q) => gToC(...q)), path = new Path2D();
+      path.moveTo(...P[0]);
+      for (let i = 1; i + 2 < P.length; i += 3) path.bezierCurveTo(...P[i], ...P[i + 1], ...P[i + 2]);
+      let col = g.t ? (gi === GE.sel ? "#8b3dff" : "#6a2bd1") : (gi === GE.sel ? "#ff2e7e" : "#c21a63");
+      if (g.t) {
+        // crossing guide: short bars across the curve show the direction its lines will take
+        let F2 = Bez.flatten(P, 12), every = Math.max(1, Math.round(F2.length / Math.max(4, F2.length / 4))), tk = new Path2D(), L2 = 7 * dpr / zz;
+        for (let i = 0; i < F2.length; i += 3) { let [qx, qy, t] = F2[i], nx = -Math.sin(t), ny = Math.cos(t); tk.moveTo(qx - nx * L2, qy - ny * L2), tk.lineTo(qx + nx * L2, qy + ny * L2); }
+        x.lineWidth = 5 * dpr / zz, x.strokeStyle = "rgba(255,255,255,.85)", x.stroke(tk), x.lineWidth = 2 * dpr / zz, x.strokeStyle = col, x.stroke(tk);
+      }
+      x.lineWidth = 6 * dpr / zz, x.strokeStyle = "rgba(255,255,255,.85)", x.stroke(path), x.lineWidth = 3 * dpr / zz, x.strokeStyle = col, x.stroke(path);
+      let e = P[P.length - 1], f = P[P.length - 2], a = Math.atan2(e[1] - f[1], e[0] - f[0]), L = 10 * dpr / zz;
+      x.beginPath(), x.moveTo(e[0] - Math.cos(a - 0.5) * L, e[1] - Math.sin(a - 0.5) * L), x.lineTo(...e), x.lineTo(e[0] - Math.cos(a + 0.5) * L, e[1] - Math.sin(a + 0.5) * L), x.stroke();
+      if (GE.on && gi === GE.sel) {
+        x.lineWidth = 1.2 * dpr / zz, x.strokeStyle = "#555";
+        for (let i = 0; i + 3 < P.length; i += 3) x.beginPath(), x.moveTo(...P[i]), x.lineTo(...P[i + 1]), x.moveTo(...P[i + 3]), x.lineTo(...P[i + 2]), x.stroke();
+        P.forEach((q, i) => { let r = (i % 3 ? 4.5 : 6) * dpr / zz; x.beginPath(), i % 3 ? x.arc(q[0], q[1], r, 0, 7) : x.rect(q[0] - r, q[1] - r, 2 * r, 2 * r), x.fillStyle = i % 3 ? "#fff" : col, x.fill(), x.lineWidth = 1.5 * dpr / zz, x.strokeStyle = col, x.stroke(); });
+      }
+    });
+    if (GE.stroke && GE.stroke.length > 1) {
+      x.setTransform(1, 0, 0, 1, 0, 0), x.beginPath(), x.moveTo(...GE.stroke[0]);
+      for (let q of GE.stroke) x.lineTo(...q);
+      x.lineWidth = 3 * dpr, x.strokeStyle = GE.type ? "#8b3dff" : "#ff2e7e", x.stroke();
+    }
+    x.restore();
+  }
+  function draw() {
+    let cv = $("cv"), st = $("stage"), tab = S.tab;
+    if (tab === "cal") return;
+    let view = VIEW_FOR[tab];
+    view === "mix" && $("layerSel").value !== "mix" && tab === "mix" && (view = "layer"), tab === "pens" && !result && (view = "orig"), $("viewTitle").textContent = TITLES[view], $("viewNote").textContent = result && result.stale && view !== "orig" ? "Settings changed \u2014 press Generate to update" : "";
+    let show = (msg) => {
+      cv.hidden = !0, $("zoomBar").hidden = !0, $("empty").hidden = !1, $("empty").textContent = msg;
+    };
+    $("guideBar").hidden = !img || !["orig", "plot", "mix"].includes(VIEW_FOR[tab]) || tab === "pens", GV = null;
+    if (!img) return show("Load an image on the Image tab to start.");
+    if (view !== "orig" && !result) return show("Press Generate to compute this view.");
+    cv.hidden = !1, $("empty").hidden = !0;
+    let zkey = view + "|" + (img && img.src ? img.src.length : 0) + "|" + (result ? result.W + "x" + result.H : "");
+    zkey !== Z.key && (Z.key = zkey, Z.z = 1, Z.tx = Z.ty = 0);
+    let dpr = window.devicePixelRatio || 1, maxW = st.clientWidth - 24, maxH = Math.min(window.innerHeight * 0.78, 1e3), fit = (ar2) => {
+      let w = maxW, h = w / ar2;
+      h > maxH && (h = maxH, w = h * ar2);
+      let W2 = Math.round(w * dpr), H2 = Math.round(h * dpr);
+      W2 !== cv.width || H2 !== cv.height ? (cv.style.width = w + "px", cv.style.height = h + "px", cv.width = W2, cv.height = H2, Z.z = 1, Z.tx = Z.ty = 0) : cv.getContext("2d").clearRect(0, 0, W2, H2);
+      let c2 = cv.getContext("2d");
+      return c2.setTransform(1, 0, 0, 1, 0, 0), $("zoomBar").hidden = !1, $("zPct").textContent = Math.round(Z.z * 100) + "%", c2;
+    }, ar = img.naturalWidth / img.naturalHeight;
+    if (view === "orig") {
+      let x2 = fit(ar);
+      x2.setTransform(Z.z, 0, 0, Z.z, Z.tx, Z.ty), x2.imageSmoothingQuality = "high", x2.drawImage(getOrigCanvas(), 0, 0, cv.width, cv.height);
+      GV = { x0: 0, y0: 0, sx: cv.width, sy: cv.height }, drawGuides(x2, view);
+      return;
+    }
+    if (view === "mix" || view === "layer") {
+      let x2 = fit(ar), t = document.createElement("canvas");
+      t.width = result.mw, t.height = result.mh;
+      let data;
+      if (view === "mix") data = result.ideal;
+      else {
+        let m = result.maps[+$("layerSel").value] || result.maps[0];
+        data = new Uint8ClampedArray(m.length * 4);
+        for (let i = 0; i < m.length; i++) {
+          let v = 255 - Math.round(m[i] * 255);
+          data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = v, data[i * 4 + 3] = 255;
+        }
+      }
+      t.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(data), result.mw, result.mh), 0, 0), x2.setTransform(Z.z, 0, 0, Z.z, Z.tx, Z.ty), x2.imageSmoothingEnabled = view === "mix", x2.drawImage(t, 0, 0, cv.width, cv.height);
+      GV = { x0: 0, y0: 0, sx: cv.width, sy: cv.height }, drawGuides(x2, view);
+      return;
+    }
+    let ex = result.layers.map((l, i) => extras(i, result.W, result.H, result.layers)), bb = bounds(ex, result.W, result.H).map((v, j) => v + (j < 2 ? -3 : 3)), bw = bb[2] - bb[0], bh = bb[3] - bb[1], x = fit(bw / bh), k = cv.width / bw, ox = -bb[0], oy = -bb[1];
+    x.fillStyle = result.sub, x.fillRect(0, 0, cv.width, cv.height), x.setTransform(Z.z, 0, 0, Z.z, Z.tx, Z.ty), x.lineCap = "round";
+    let ck = [k, ox, oy, S.out.reg, S.out.regEvery, S.out.regSize, S.out.regGap, S.out.bar, S.out.barSize, markPen(), JSON.stringify(S.opt)].join();
+    (!pathCache || pathCache.res !== result || pathCache.key !== ck) && (pathCache = { res: result, key: ck, paths: result.layers.map((l, i) => {
+      let path = new Path2D();
+      for (let [a, b, c, d] of planned(i)) path.moveTo((a + ox) * k, (b + oy) * k), path.lineTo((c + ox) * k, (d + oy) * k);
+      return path;
+    }), field: null });
+    result.layers.forEach((l, i) => {
+      if (!kept(l)) return;
+      let path = pathCache.paths[i];
+      x.lineWidth = Math.max(0.6 / Z.z, l.width * k), x.strokeStyle = l.hex, x.globalCompositeOperation = "multiply", x.globalAlpha = 1, x.stroke(path), x.globalCompositeOperation = "source-over", x.globalAlpha = l.opacity, x.stroke(path);
+    }), x.globalAlpha = 1, x.globalCompositeOperation = "source-over";
+    tab === "plot" && result.field && $("showField").checked && !$("fieldRow").hidden && drawField(x, result.field, result.W / result.field.w, ox, oy, k);
+    GV = { x0: ox * k, y0: oy * k, sx: result.W * k, sy: result.H * k }, drawGuides(x, view);
+    x.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  // Overlay: patch borders, and a short line per patch in the top pen's direction. Paths cached; strokes keep their screen width when zoomed.
+  function drawField(x, F, mmPerPx, ox, oy, k) {
+    let s2 = mmPerPx * k, bx = ox * k, by = oy * k, w = F.w, h = F.h, L = F.labels, dpr = window.devicePixelRatio || 1, zz = Z.z;
+    if (F.kind === "flow") {
+      if (!pathCache.field) {
+        let ticks = new Path2D(), g = Math.max(4, Math.round(5 / mmPerPx)), r = g * s2 * 0.42;
+        for (let y = g / 2; y < h; y += g) for (let xx = g / 2; xx < w; xx += g) {
+          let i = (y | 0) * w + (xx | 0), a = Math.atan2(F.vy[i], F.vx[i]) / 2, cx = bx + xx * s2, cy = by + y * s2;
+          ticks.moveTo(cx - Math.cos(a) * r, cy - Math.sin(a) * r), ticks.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+        }
+        pathCache.field = { ticks };
+      }
+      x.save(), x.fillStyle = "rgba(255,255,255,0.35)", x.fillRect(bx, by, w * s2, h * s2), x.lineCap = "round";
+      x.lineWidth = 3.5 * dpr / zz, x.strokeStyle = "#fff", x.stroke(pathCache.field.ticks), x.lineWidth = 1.8 * dpr / zz, x.strokeStyle = "#0b8fa8", x.stroke(pathCache.field.ticks), x.restore();
+      return;
+    }
+    if (!pathCache.field) {
+      let edges = new Path2D(), ticks = new Path2D(), dots = [];
+      for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
+        let i = y * w + xx;
+        xx < w - 1 && L[i] !== L[i + 1] && (edges.moveTo(bx + (xx + 1) * s2, by + y * s2), edges.lineTo(bx + (xx + 1) * s2, by + (y + 1) * s2));
+        y < h - 1 && L[i] !== L[i + w] && (edges.moveTo(bx + xx * s2, by + (y + 1) * s2), edges.lineTo(bx + (xx + 1) * s2, by + (y + 1) * s2));
+      }
+      for (let g = 0; g < F.n; g++) {
+        let r = Math.min(Math.sqrt(F.size[g]) * s2 * 0.45, 40 * dpr), a = F.angles[g] * Math.PI / 180, cx = bx + (F.cx[g] + 0.5) * s2, cy = by + (F.cy[g] + 0.5) * s2;
+        if (r < 2 * dpr) continue;
+        ticks.moveTo(cx - Math.cos(a) * r, cy - Math.sin(a) * r), ticks.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r), dots.push(cx, cy);
+      }
+      pathCache.field = { edges, ticks, dots };
+    }
+    let P = pathCache.field;
+    x.save(), x.fillStyle = "rgba(255,255,255,0.35)", x.fillRect(bx, by, w * s2, h * s2);
+    x.lineWidth = Math.max(1, s2 * 0.6) / zz, x.strokeStyle = "rgba(20,20,30,0.55)", x.stroke(P.edges);
+    x.lineCap = "round", x.lineWidth = 4 * dpr / zz, x.strokeStyle = "#fff", x.stroke(P.ticks), x.lineWidth = 2 * dpr / zz, x.strokeStyle = "#0b8fa8", x.stroke(P.ticks), x.fillStyle = "#0b8fa8", x.beginPath();
+    for (let j = 0, rr = 1.6 * dpr / zz; j < P.dots.length; j += 2) x.moveTo(P.dots[j] + rr, P.dots[j + 1]), x.arc(P.dots[j], P.dots[j + 1], rr, 0, 2 * Math.PI);
+    x.fill(), x.restore();
+  }
+  async function save2(filename, data) {
+    if (dl) {
+      try {
+        await dl.save({ filename, data }), setStatus("Saved " + filename + ".");
+      } catch (e) {
+        setStatus(e && e.code === "declined" ? "Download cancelled." : "Could not save: " + (e && (e.message || e.code) || "unknown error"));
+      }
+      return;
+    }
+    try {
+      let blob = data instanceof Blob ? data : new Blob([data]), a = document.createElement("a");
+      a.href = URL.createObjectURL(blob), a.download = filename, document.body.appendChild(a), a.click(), a.remove(), setTimeout(() => URL.revokeObjectURL(a.href), 4e3), setStatus("Download started: " + filename + ".");
+    } catch {
+      setStatus("Downloads are not available in this view.");
+    }
+  }
+  var slug = (s) => String(s).replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || "pen", gopts = (title, H) => ({ offX: S.out.offX, offY: S.out.offY, H, feed: S.g.feed, header: S.g.header, down: S.g.down, up: S.g.up, footer: S.g.footer, title }), withX = (l, i) => planned(i);
+  function svgOut() {
+    let K = keptIdx(), lists2 = K.map((i) => withX(result.layers[i], i)), bb = bounds(lists2, result.W, result.H), m = 1, sh = (segs) => segs.map(([a, b, c, d]) => [a - bb[0] + m, b - bb[1] + m, c - bb[0] + m, d - bb[1] + m]);
+    return core_default.svg(K.map((i, j) => ({ ...result.layers[i], segs: sh(lists2[j]) })), bb[2] - bb[0] + 2 * m, bb[3] - bb[1] + 2 * m, result.sub);
+  }
+  var staleNote = () => {
+    result && result.stale && setStatus("Note: exporting the last generated result; settings changed since.");
+  };
+  $("dlSvg").onclick = () => {
+    result && (staleNote(), save2(imgName + ".svg", svgOut()));
+  };
+  $("dlZip").onclick = () => {
+    if (!result) return;
+    staleNote();
+    let files = [{ name: imgName + ".svg", data: svgOut() }];
+    let K = keptIdx();
+    if (!K.length) return setStatus("Every pen is unticked or empty, so there is nothing to export.");
+    K.forEach((i, j) => { let l = result.layers[i]; files.push({ name: `${String(j + 1).padStart(2, "0")}-${slug(l.name)}.gcode`, data: core_default.gcode(withX(l, i), gopts(`${imgName} \u2014 pen ${j + 1} of ${K.length}: ${l.name}`, result.H)) }); }), K.length < result.layers.length && setStatus(`Exporting ${K.length} of ${result.layers.length} pens; unticked or empty pens are left out.`), files.push({ name: "settings.json", data: JSON.stringify(S, null, 2) }), save2(imgName + "-plot.zip", new Blob([core_default.zip(files)]));
+  };
+  $("copyG").onclick = async () => {
+    if (!result) return;
+    let i = +$("copySel").value, l = result.layers[i];
+    if (!l || !kept(l)) return setStatus("No ticked pen to copy.");
+    try {
+      await navigator.clipboard.writeText(core_default.gcode(withX(l, i), gopts(`${imgName} \u2014 pen ${i + 1}: ${l.name}`, result.H))), setStatus(`Copied G-code for ${l.name}.`);
+    } catch {
+      setStatus("Clipboard blocked here \u2014 use the zip download instead.");
+    }
+  };
+  function askName(title, initial) {
+    return new Promise((res) => {
+      $("modalTitle").textContent = title, $("modalText").hidden = !0, $("modalInput").hidden = !1, $("modalOk").textContent = "Save", $("modalInput").value = initial || "", $("modal").hidden = !1, $("modalInput").focus(), $("modalInput").select();
+      let done2 = (v) => {
+        $("modal").hidden = !0, $("modalOk").onclick = $("modalCancel").onclick = $("modalInput").onkeydown = null, res(v);
+      };
+      $("modalOk").onclick = () => done2($("modalInput").value.trim() || null), $("modalCancel").onclick = () => done2(null), $("modalInput").onkeydown = (e) => {
+        e.key === "Enter" && done2($("modalInput").value.trim() || null), e.key === "Escape" && done2(null);
+      };
+    });
+  }
+  function askConfirm(title, text, ok) {
+    return new Promise((res) => {
+      $("modalTitle").textContent = title, $("modalText").textContent = text, $("modalText").hidden = !1, $("modalInput").hidden = !0, $("modalOk").textContent = ok, $("modal").hidden = !1, $("modalOk").focus();
+      let done2 = (v) => {
+        $("modal").hidden = !0, $("modalText").hidden = !0, $("modalInput").hidden = !1, $("modalOk").textContent = "Save", $("modalOk").onclick = $("modalCancel").onclick = null, document.removeEventListener("keydown", key), res(v);
+      }, key = (e) => {
+        e.key === "Escape" && done2(!1);
+      };
+      document.addEventListener("keydown", key), $("modalOk").onclick = () => done2(!0), $("modalCancel").onclick = () => done2(!1);
+    });
+  }
+  function confirmBtn(btn, action) {
+    if (btn.dataset.arm) {
+      delete btn.dataset.arm, btn.textContent = btn.dataset.label, action();
+      return;
+    }
+    btn.dataset.label = btn.textContent, btn.dataset.arm = "1", btn.textContent = "Click again", setTimeout(() => {
+      btn.dataset.arm && (delete btn.dataset.arm, btn.textContent = btn.dataset.label);
+    }, 3e3);
+  }
+  var lists = { pensets: [], styles: [], projects: [] };
+  async function refresh(kind) {
+    try {
+      lists[kind] = await list(kind);
+    } catch (e) {
+      lists[kind] = [], setStatus("Could not load saved " + kind + ": " + e.message);
+    }
+    if (kind === "pensets") {
+      let k = $("penSetSel").value;
+      $("penSetSel").innerHTML = '<option value="">\u2014 choose a pen set \u2014</option><optgroup label="Built-in">' + Object.keys(BUILTIN_PENSETS).map((n) => `<option value="b:${esc(n)}">${esc(n)}</option>`).join("") + "</optgroup>" + (lists.pensets.length ? '<optgroup label="Saved">' + lists.pensets.map((p) => `<option value="s:${esc(p.id)}">${esc(p.name)}</option>`).join("") + "</optgroup>" : ""), $("penSetSel").value = [...$("penSetSel").options].some((o) => o.value === k) ? k : "";
+    }
+    if (kind === "styles") {
+      let k = $("styleSetSel").value;
+      $("styleSetSel").innerHTML = '<option value="">\u2014 choose a style preset \u2014</option><option value="b:default">Default settings</option>' + lists.styles.map((p) => `<option value="s:${esc(p.id)}">${esc(p.name)}</option>`).join(""), $("styleSetSel").value = [...$("styleSetSel").options].some((o) => o.value === k) ? k : "";
+    }
+    kind === "projects" && ($("projSel").innerHTML = '<option value="">Unsaved project</option>' + lists.projects.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join(""), $("projSel").value = projId && lists.projects.some((p) => p.id === projId) ? projId : "");
+  }
+  var selSaved = (sel) => {
+    let v = $(sel).value;
+    return v.startsWith("s:") ? v.slice(2) : null;
+  };
+  $("penSetSel").onchange = () => {
+    let v = $("penSetSel").value;
+    if (!v) return;
+    let d = v.startsWith("b:") ? BUILTIN_PENSETS[v.slice(2)] : (lists.pensets.find((p) => p.id === v.slice(2)) || {}).data;
+    d && (S.sub = String(d.sub || "#ffffff"), S.pens = (d.pens || []).map(cleanPen), S.pens.length || (S.pens = clone(DEF.pens)), $("sub").value = S.sub, renderPens(), persist(), invalidate(), draw(), setStatus("Pen set loaded."));
+  };
+  var penData = () => ({ sub: S.sub, pens: clone(S.pens) });
+  // ---------- Pen files: pens + their calibration + substrate, shareable without image or other settings ----------
+  var PEN_FORMAT = "chromahatch-pens", PEN_FORMAT_VERSION = 1, isPenFile = (d) => d && d.format === PEN_FORMAT;
+  $("pensExport").onclick = () => {
+    let data = { format: PEN_FORMAT, version: PEN_FORMAT_VERSION, app: "chromahatch", savedAt: new Date().toISOString(), sub: S.sub, pens: clone(S.pens), calRef: S.calRef };
+    save2(`chromahatch-pens-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data, null, 2));
+  };
+  async function importPens(d, fname) {
+    if (!isPenFile(d)) return setStatus(`"${fname}" is not a Chromahatch pen file.`);
+    if (+d.version > PEN_FORMAT_VERSION) return setStatus(`"${fname}" comes from a newer Chromahatch; reload the page to get the latest version, then try again.`);
+    let pens = (Array.isArray(d.pens) ? d.pens : []).filter((q) => q && typeof q == "object").slice(0, 24).map(cleanPen);
+    if (!pens.length) return setStatus(`"${fname}" contains no usable pens.`);
+    let sub = /^#[0-9a-f]{6}$/i.test(d.sub || "") ? d.sub : S.sub;
+    if (!await askConfirm("Import pens?", `Load ${pens.length} pen${pens.length > 1 ? "s" : ""} (${pens.map((p) => p.name).join(", ")}) and the substrate colour from "${fname}". Your current pen list is replaced; the image, filters, style and export settings stay. Save your current pens as a pen set first if you want to keep them.`, "Import")) return;
+    S.pens = pens, S.sub = sub, S.calRef = Number.isInteger(d.calRef) && d.calRef >= 0 && d.calRef < pens.length ? d.calRef : null;
+    $("sub").value = S.sub, renderPens(), persist(), invalidate(), draw(), setStatus(`Imported ${pens.length} pens from "${fname}".`);
+  }
+  $("pensImport").onclick = () => $("pensFile").click();
+  $("pensFile").onchange = async (e) => {
+    let f = e.target.files[0];
+    if (e.target.value = "", !f) return;
+    let d;
+    try { d = JSON.parse(await f.text()); } catch { return setStatus(`"${f.name}" is not a Chromahatch pen file.`); }
+    importPens(d, f.name);
+  };
+  $("penSetSaveAs").onclick = async () => {
+    let n = await askName("Save pen set as", "");
+    if (n)
+      try {
+        let id = await save("pensets", null, n, penData());
+        await refresh("pensets"), $("penSetSel").value = "s:" + id, setStatus(`Pen set "${n}" saved.`);
+      } catch (e) {
+        setStatus("Could not save: " + e.message);
+      }
+  };
+  $("penSetUpdate").onclick = async () => {
+    let id = selSaved("penSetSel");
+    if (!id) {
+      setStatus("Choose a saved pen set to update, or use Save as.");
+      return;
+    }
+    let p = lists.pensets.find((x) => x.id === id);
+    try {
+      await save("pensets", id, p.name, penData()), await refresh("pensets"), setStatus(`Pen set "${p.name}" updated.`);
+    } catch (e) {
+      setStatus("Could not save: " + e.message);
+    }
+  };
+  $("penSetDel").onclick = (e) => {
+    let id = selSaved("penSetSel");
+    if (!id) {
+      setStatus("Choose a saved pen set to delete.");
+      return;
+    }
+    confirmBtn(e.currentTarget, async () => {
+      await remove("pensets", id), await refresh("pensets"), setStatus("Pen set deleted.");
+    });
+  };
+  var styleData = () => ({ adj: clone(S.adj), mix: clone(S.mix), style: clone(S.style) });
+  function applyStyle(d) {
+    let n = normalize({ v: 2, ...clone(S), ...d });
+    S.adj = n.adj, S.mix = n.mix, S.style = n.style, renderAdj(), renderMix(), renderStyle(), persist(), invalidate(), origAdj = null, draw();
+  }
+  $("styleSetSel").onchange = () => {
+    let v = $("styleSetSel").value;
+    if (v) {
+      if (v === "b:default") applyStyle({ adj: clone(DEF.adj), mix: clone(DEF.mix), style: clone(DEF.style) });
+      else {
+        let p = lists.styles.find((x) => x.id === v.slice(2));
+        p && applyStyle(p.data);
+      }
+      setStatus("Style preset loaded.");
+    }
+  };
+  $("styleSetSaveAs").onclick = async () => {
+    let n = await askName("Save style preset as", "");
+    if (n)
+      try {
+        let id = await save("styles", null, n, styleData());
+        await refresh("styles"), $("styleSetSel").value = "s:" + id, setStatus(`Style "${n}" saved.`);
+      } catch (e) {
+        setStatus("Could not save: " + e.message);
+      }
+  };
+  $("styleSetUpdate").onclick = async () => {
+    let id = selSaved("styleSetSel");
+    if (!id) {
+      setStatus("Choose a saved style to update, or use Save as.");
+      return;
+    }
+    let p = lists.styles.find((x) => x.id === id);
+    try {
+      await save("styles", id, p.name, styleData()), await refresh("styles"), setStatus(`Style "${p.name}" updated.`);
+    } catch (e) {
+      setStatus("Could not save: " + e.message);
+    }
+  };
+  $("styleSetDel").onclick = (e) => {
+    let id = selSaved("styleSetSel");
+    if (!id) {
+      setStatus("Choose a saved style to delete.");
+      return;
+    }
+    confirmBtn(e.currentTarget, async () => {
+      await remove("styles", id), await refresh("styles"), setStatus("Style deleted.");
+    });
+  };
+  function imageForStore(maxPx, q) {
+    let k = Math.min(1, maxPx / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k), c.height = Math.round(img.naturalHeight * k);
+    let x = c.getContext("2d");
+    return x.fillStyle = "#ffffff", x.fillRect(0, 0, c.width, c.height), x.drawImage(img, 0, 0, c.width, c.height), c.toDataURL("image/jpeg", q);
+  }
+  function projData() {
+    let image = null;
+    img && (image = imageForStore(1600, 0.88), image.length > 85e4 && (image = imageForStore(1200, 0.78)), image.length > 85e4 && (image = imageForStore(900, 0.72)));
+    let st = clone(S);
+    return delete st.tab, delete st.dock, { state: st, image, imgName };
+  }
+  async function loadProject(d) {
+    let keepTab = S.tab, keepDock = S.dock;
+    S = normalize(d.state || d), S.tab = keepTab, S.dock = keepDock, syncAll(), d.image ? await setImage(d.image, d.imgName || "project image") : d.keepImage ? (syncHeight(), invalidate()) : (img = null, result = null, showResults()), persist(), draw();
+  }
+  async function saveProject(id, name) {
+    try {
+      projId = await save("projects", id, name, projData()), await refresh("projects"), setStatus(`Project "${name}" saved${storeMode() === "cloud" ? "" : " in this browser"}.`);
+    } catch (e) {
+      setStatus("Could not save the project here (" + e.message + "). Use Export file instead.");
+    }
+  }
+  $("projSel").onchange = async () => {
+    let id = $("projSel").value;
+    if (!id) {
+      projId = null;
+      return;
+    }
+    let p = lists.projects.find((x) => x.id === id);
+    p && (projId = id, await loadProject(p.data), setStatus(`Project "${p.name}" opened.`));
+  };
+  $("projSave").onclick = async () => {
+    if (projId) {
+      let p = lists.projects.find((x) => x.id === projId);
+      return saveProject(projId, p ? p.name : imgName);
+    }
+    $("projSaveAs").click();
+  };
+  $("projSaveAs").onclick = async () => {
+    let n = await askName("Save project as", imgName);
+    n && saveProject(null, n);
+  };
+  $("projDel").onclick = (e) => {
+    if (!projId) {
+      setStatus("Choose a saved project to delete.");
+      return;
+    }
+    confirmBtn(e.currentTarget, async () => {
+      await remove("projects", projId), projId = null, await refresh("projects"), setStatus("Project deleted.");
+    });
+  };
+  $("projExport").onclick = () => {
+    let st = clone(S);
+    delete st.tab, delete st.dock, save2((imgName || "chromahatch") + ".chromahatch.json", JSON.stringify({ app: "chromahatch", v: 2, state: st, image: srcURL, imgName }));
+  };
+  $("projImport").onclick = () => $("projFile").click();
+  $("projFile").onchange = async (e) => {
+    let f = e.target.files[0];
+    if (e.target.value = "", !!f)
+      try {
+        let d = JSON.parse(await f.text());
+        if (isPenFile(d)) return importPens(d, f.name);
+        d.app === "chromahatch" ? await loadProject(d) : await loadProject({ state: d, keepImage: !0 }), projId = null, await refresh("projects"), setStatus("Opened " + f.name + ".");
+      } catch {
+        setStatus("That file is not a Chromahatch project.");
+      }
+  };
+  var ST = { L: 60, H: 10, pMax: 2, pMin: 0.12, lead: 8, bandY: 6, row: 18 }, pitchAt = (u) => ST.pMax * Math.pow(ST.pMin / ST.pMax, Math.max(0, Math.min(1, u / ST.L)));
+  function stripSegs(oy) {
+    let segs = [], u = 0, k = 0, prev = null;
+    for (; u <= ST.L; ) {
+      let x = ST.lead + u, a = oy + (k % 2 ? ST.H : 0), b = oy + (k % 2 ? 0 : ST.H);
+      prev && segs.push([prev[0], prev[1], x, a]), segs.push([x, a, x, b]), prev = [x, b], u += pitchAt(u), k++;
+    }
+    return segs;
+  }
+  function bandSegs(oy) {
+    let segs = [], k = 0, prev = null;
+    for (let y = oy + ST.bandY; y <= oy + ST.H + 1e-9; y += 0.15) {
+      let a = k % 2 ? ST.lead + ST.L + 0.5 : 0, b = k % 2 ? 0 : ST.lead + ST.L + 0.5;
+      prev && segs.push([prev[0], prev[1], a, y]), segs.push([a, y, b, y]), prev = [b, y], k++;
+    }
+    return segs;
+  }
+  function contrastPen() {
+    let lab = (h) => core_default.oklab(...core_default.hex2lin(h), [0, 0, 0]), s = lab(S.sub), best = 0, bd = -1;
+    return S.pens.forEach((p, i) => {
+      let l = lab(p.hex), d = Math.hypot(l[0] - s[0], l[1] - s[1], l[2] - s[2]);
+      d > bd && (bd = d, best = i);
+    }), best;
+  }
+  $("dlCal").onclick = () => {
+    let W = ST.lead + ST.L + 0.5, H = S.pens.length * ST.row - (ST.row - ST.H), ci = contrastPen(), reg = S.out.reg ? core_default.regMarks(W, H, S.out.reg, S.out.regSize, S.out.regGap).segs : [], ref = { name: "reference band (" + S.pens[ci].name + ")", hex: S.pens[ci].hex, width: S.pens[ci].width, segs: [...reg, ...S.pens.flatMap((_, r) => bandSegs(r * ST.row))] }, layers = S.pens.map((p, r) => ({ name: p.name, hex: p.hex, width: p.width, segs: [...reg, ...stripSegs(r * ST.row)] }));
+    S.calRef = ci, persist();
+    let files = [{ name: "test-sheet.svg", data: core_default.svg([ref, ...layers], W, H, S.sub) }, { name: `00-reference-${slug(S.pens[ci].name)}.gcode`, data: core_default.gcode(ref.segs, gopts(`test sheet \u2014 reference band, pen ${ci + 1}: ${S.pens[ci].name}`, H)) }];
+    layers.forEach((l, i) => files.push({ name: `${String(i + 1).padStart(2, "0")}-${slug(l.name)}.gcode`, data: core_default.gcode(l.segs, gopts(`test sheet \u2014 pen ${i + 1}: ${l.name}`, H)) })), save2("test-sheet.zip", new Blob([core_default.zip(files)])), setStatus(`Test sheet: ${S.pens.length} strips, ${W.toFixed(0)} \xD7 ${H.toFixed(0)} mm. Plot 00-reference first with ${S.pens[ci].name}, then the pen files.`);
+  };
+  function renderCalOpts() {
+    let k = $("calTarget").value;
+    $("calTarget").innerHTML = S.pens.map((p, i) => `<option value="${i}">${i + 1}. ${esc(p.name)} strip</option>`).join("") + '<option value="sub">Bare paper only</option>', $("calTarget").value = k && [...$("calTarget").options].some((o) => o.value === k) ? k : "0";
+  }
+  var photoData = null, box = null, cdrag = null, diag = null, done = {};
+  $("loadPhoto").onclick = () => $("photoFile").click();
+  $("photoFile").onchange = (e) => {
+    let f = e.target.files[0];
+    if (e.target.value = "", !f) return;
+    let im = new Image();
+    im.onload = () => {
+      let c = $("calcv"), k = Math.min(1, 2400 / Math.max(im.naturalWidth, im.naturalHeight));
+      c.width = Math.round(im.naturalWidth * k), c.height = Math.round(im.naturalHeight * k);
+      let x = c.getContext("2d", { willReadFrequently: !0 });
+      x.drawImage(im, 0, 0, c.width, c.height), photoData = x.getImageData(0, 0, c.width, c.height), box = null, diag = null, done = {}, $("calEmpty").hidden = !0, S.tab !== "cal" && setTab("cal"), calDraw(), setStatus("Photo loaded. Drag a box around the first strip.");
+    }, im.src = URL.createObjectURL(f);
+  };
+  function calDraw() {
+    if (!photoData) return;
+    let c = $("calcv"), x = c.getContext("2d", { willReadFrequently: !0 });
+    x.putImageData(photoData, 0, 0);
+    let lw = Math.max(2, c.width / 400), fs = Math.max(12, c.width / 90), rect = (b2, col2) => {
+      x.lineWidth = lw * 2, x.strokeStyle = "#000", x.strokeRect(b2[0], b2[1], b2[2] - b2[0], b2[3] - b2[1]), x.lineWidth = lw, x.strokeStyle = col2, x.strokeRect(b2[0], b2[1], b2[2] - b2[0], b2[3] - b2[1]);
+    };
+    for (let k in done) {
+      let d = done[k], [x0, y0, x1, y1] = d.bbox;
+      x.fillStyle = "rgba(255,255,255,0.45)", x.fillRect(x0, y0, x1 - x0, y1 - y0), x.font = `600 ${fs}px Inter, sans-serif`;
+      let label = "\u2713 " + d.name, tw = x.measureText(label).width;
+      x.fillStyle = "rgba(20,120,60,0.9)", x.fillRect(x0, y0 - fs * 1.5, tw + fs, fs * 1.4), x.fillStyle = "#fff", x.fillText(label, x0 + fs / 2, y0 - fs * 0.45);
+    }
+    let b = cdrag || box;
+    if (b && rect(b, "#fff"), diag && !cdrag) {
+      rect(diag.bbox, "#2ecc71");
+      for (let r of diag.wins) rect(r, "#ffd400");
+      x.fillStyle = "#ff2e7e", x.fillRect(diag.kx - lw, diag.bbox[1] - 6 * lw, 2 * lw, diag.bbox[3] - diag.bbox[1] + 12 * lw);
+    }
+  }
+  var calPt = (e) => {
+    let c = $("calcv"), r = c.getBoundingClientRect();
+    return [(e.clientX - r.left) / r.width * c.width, (e.clientY - r.top) / r.height * c.height];
+  }, norm4 = ([a, b], [c, d]) => [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)];
+  function calTip(e) {
+    let tip = $("calTip"), wrap = $("calwrap").getBoundingClientRect(), sel = $("calTarget"), v = sel.value, p = S.pens[+v];
+    tip.innerHTML = (p ? `<span class="sw" style="background:${esc(p.hex)}"></span>` : "") + esc(sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : "") + (done[v] ? " (redo)" : "");
+    let lx = e.clientX - wrap.left, ly = e.clientY - wrap.top;
+    lx > wrap.width - 220 && (lx -= 240), tip.style.left = lx + "px", tip.style.top = ly + "px", tip.hidden = !photoData;
+  }
+  $("calcv").addEventListener("pointerenter", calTip);
+  $("calcv").addEventListener("pointerleave", () => {
+    $("calTip").hidden = !0;
+  });
+  $("calcv").addEventListener("pointerdown", (e) => {
+    if (!photoData) return;
+    let p = calPt(e);
+    cdrag = [...p, ...p], cdrag.p0 = p, $("calcv").setPointerCapture(e.pointerId), calDraw();
+  });
+  $("calcv").addEventListener("pointermove", (e) => {
+    if (calTip(e), !cdrag) return;
+    let p0 = cdrag.p0;
+    cdrag = norm4(p0, calPt(e)), cdrag.p0 = p0, calDraw();
+  });
+  $("calcv").addEventListener("pointerup", (e) => {
+    if (!cdrag) return;
+    let c = $("calcv"), b = norm4(cdrag.p0, calPt(e));
+    if (cdrag = null, b[2] - b[0] < 6 && b[3] - b[1] < 6) {
+      let R = c.width * 0.025;
+      b = [b[0] - R, b[1] - R, b[0] + R, b[1] + R];
+    }
+    b = [Math.max(0, b[0] | 0), Math.max(0, b[1] | 0), Math.min(c.width, Math.ceil(b[2])), Math.min(c.height, Math.ceil(b[3]))], box = b, diag = null, calDraw(), measure(b, e);
+  });
+  function measure(b, e0) {
+    let W = photoData.width, D = photoData.data, L = core_default.LUT, px = (x, y) => {
+      let i2 = (y * W + x) * 4;
+      return [L[D[i2]], L[D[i2 + 1]], L[D[i2 + 2]]];
+    }, avg = (x0, y0, x1, y1) => {
+      let s = [0, 0, 0], n = 0;
+      for (let y = Math.max(0, y0 | 0); y < Math.min(photoData.height, y1); y++) for (let x = Math.max(0, x0 | 0); x < Math.min(W, x1); x++) {
+        let p2 = px(x, y);
+        s[0] += p2[0], s[1] += p2[1], s[2] += p2[2], n++;
+      }
+      return n ? s.map((v) => v / n) : [0, 0, 0];
+    }, hex = (v) => core_default.rgb2hex(...v.map(core_default.l2s)), sw = (v) => `<span class="sw" style="background:${hex(v)}"></span>`, corr = $("calNorm").checked, subNom = core_default.hex2lin(S.sub), t = $("calTarget").value, bw = b[2] - b[0], bh = b[3] - b[1], ring = Math.max(2, Math.round(Math.min(bw, bh) * 0.06)), rs = [[], [], []];
+    for (let y = b[1]; y < b[3]; y++) for (let x = b[0]; x < b[2]; x++) {
+      if (x >= b[0] + ring && x < b[2] - ring && y >= b[1] + ring && y < b[3] - ring) continue;
+      let p2 = px(x, y);
+      rs[0].push(p2[0]), rs[1].push(p2[1]), rs[2].push(p2[2]);
+    }
+    let paper = rs.map((a) => (a.sort((p2, q) => p2 - q), a[a.length >> 1] || 0)), norm2 = (v) => corr ? v.map((c, k) => c * subNom[k] / Math.max(1e-4, paper[k])) : v;
+    if (t === "sub") {
+      corr || (S.sub = hex(paper), $("sub").value = S.sub, persist(), invalidate()), $("calRes").innerHTML = `${sw(paper)}Paper reads ${hex(paper)} in the photo.` + (corr ? ` Substrate stays ${esc(S.sub)}.` : " Substrate updated.");
+      return;
+    }
+    let lab = [0, 0, 0], pl = core_default.oklab(...paper, [0, 0, 0]), mask = new Uint8Array(bw * bh), rowCnt = new Int32Array(bh);
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+      let p2 = px(b[0] + x, b[1] + y);
+      core_default.oklab(p2[0], p2[1], p2[2], lab), Math.hypot(lab[0] - pl[0], lab[1] - pl[1], lab[2] - pl[2]) > 0.08 && (mask[y * bw + x] = 1, rowCnt[y]++);
+    }
+    let span = (cnt, n, frac) => {
+      let a = -1, z = -1;
+      for (let i2 = 0; i2 < cnt.length; i2++) cnt[i2] > n * frac && (a < 0 && (a = i2), z = i2);
+      return [a, z];
+    }, [cy0, cy1] = span(rowCnt, bw, 0.1);
+    if (cy0 < 0 || cy1 - cy0 < 10) {
+      setStatus("Could not find the strip in that box. Drag around one whole strip with some bare paper around it.");
+      return;
+    }
+    let sy = (cy1 + 1 - cy0) / ST.H, cols = (yA, yB) => {
+      let c = new Int32Array(bw);
+      for (let y = Math.max(0, Math.round(yA)); y < Math.min(bh, Math.round(yB)); y++) for (let x = 0; x < bw; x++) c[x] += mask[y * bw + x];
+      return [c, Math.max(1, Math.round(yB) - Math.round(yA))];
+    }, [ct, nt] = cols(cy0 + sy, cy0 + (ST.bandY - 1) * sy), [sa, sz] = span(ct, nt, 0.15), [cb, nb] = cols(cy0 + (ST.bandY + 1) * sy, cy0 + (ST.H - 1) * sy), [ba] = span(cb, nb, 0.5);
+    if (sa < 0 || sz - sa < 40) {
+      setStatus("Could not find the strip lines in that box.");
+      return;
+    }
+    let X0 = b[0] + sa, X1 = b[0] + sz + 1, Y0 = b[1] + cy0, Y1 = b[1] + cy1 + 1, sx = (X1 - X0) / ST.L, mx = (mm) => X0 + (mm - ST.lead) * sx, my = (mm) => Y0 + mm * sy, bandX0 = ba < 0 ? 1 / 0 : b[0] + ba;
+    if (sx < 4) {
+      setStatus(`The strip is only ${sx.toFixed(1)} px per mm in this photo; get closer (aim for 10+).`);
+      return;
+    }
+    let ya = Math.round(my(1)), yb = Math.round(my(ST.bandY - 1)), xs = Math.round(mx(ST.lead)), xe = Math.round(mx(ST.lead + ST.L)), endC = avg(mx(ST.lead + ST.L - 6), ya, mx(ST.lead + ST.L - 1), yb), ch = 0;
+    for (let k = 1; k < 3; k++) endC[k] / paper[k] < endC[ch] / paper[ch] && (ch = k);
+    let raw = new Float32Array(xe - xs);
+    for (let x = xs; x < xe; x++) {
+      let s = 0;
+      for (let y = ya; y < yb; y++) s += px(x, y)[ch];
+      raw[x - xs] = s / Math.max(1, yb - ya);
+    }
+    let prof = new Float32Array(raw.length);
+    for (let i2 = 0; i2 < raw.length; i2++) {
+      let h = Math.max(1, Math.round(pitchAt(i2 / sx) * sx * 0.5)), s = 0, n = 0;
+      for (let k = Math.max(0, i2 - h); k <= Math.min(raw.length - 1, i2 + h); k++)
+        s += raw[k], n++;
+      prof[i2] = s / n;
+    }
+    let pts = [];
+    for (let i2 = Math.round(sx); i2 < prof.length - Math.round(sx); i2++) pts.push([1 / pitchAt(i2 / sx), prof[i2]]);
+    let det = (m) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]), fit = (vk) => {
+      let M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], R = [0, 0, 0];
+      for (let [v, y] of pts) {
+        let f = [1, Math.min(v, vk), Math.max(0, v - vk)];
+        for (let r = 0; r < 3; r++) {
+          R[r] += f[r] * y;
+          for (let c = 0; c < 3; c++) M[r][c] += f[r] * f[c];
+        }
+      }
+      let Dt = det(M);
+      if (Math.abs(Dt) < 1e-12) return null;
+      let co = [0, 1, 2].map((j) => det(M.map((row, r) => row.map((x, c) => c === j ? R[r] : x))) / Dt), e = 0;
+      for (let [v, y] of pts) {
+        let d = co[0] + co[1] * Math.min(v, vk) + co[2] * Math.max(0, v - vk) - y;
+        e += d * d;
+      }
+      return { e, co };
+    }, best = null;
+    for (let p2 = 1.2; p2 >= 0.15; p2 *= 0.985) {
+      let r = fit(1 / p2);
+      r && r.co[1] < 0 && Math.abs(r.co[2]) < Math.abs(r.co[1]) && (!best || r.e < best.e) && (best = { ...r, p: p2 });
+    }
+    if (!best) {
+      setStatus("Could not find where the lines merge on this strip. Try a sharper, closer photo.");
+      return;
+    }
+    if (1 - endC[ch] / paper[ch] < 0.08) {
+      setStatus("This ink barely shows on the paper in the photo, so it cannot be measured reliably.");
+      return;
+    }
+    let uk = ST.L * Math.log(best.p / ST.pMax) / Math.log(ST.pMin / ST.pMax), ki = Math.round(uk * sx), w = best.p, u1 = Math.min(ST.L, uk + 1.5), wTop = [mx(ST.lead + uk), my(1), mx(ST.lead + u1), my(ST.bandY - 1)], wBot = [mx(ST.lead + uk), my(ST.bandY + 1), mx(ST.lead + u1), my(ST.H - 1)], refOK = mx(ST.lead) - 2 * sx - (bandX0 + sx) >= 2 * sx, wRef = refOK ? [bandX0 + sx, my(ST.bandY + 1), mx(ST.lead) - 2 * sx, my(ST.H - 1)] : null, Xs = norm2(avg(...wTop)), Xb = norm2(avg(...wBot)), Sp = norm2(paper), B = refOK ? norm2(avg(...wRef)) : Sp, i = +t, p = S.pens[i], Pfor = (o2) => Xs.map((c, k) => Math.min(1, c / Math.max(1e-4, o2 + (1 - o2) * Sp[k]))), err = (o2) => {
+      let P2 = Pfor(o2), e = 0;
+      for (let k = 0; k < 3; k++) e += (P2[k] * (o2 + (1 - o2) * B[k]) - Xb[k]) ** 2;
+      return e;
+    }, o = p.opacity, note = "";
+    if (!refOK) note = " Transparency not measured: not enough bare reference band left of the strip.";
+    else if (i === S.calRef || Math.hypot(...B.map((c, k) => c - Sp[k])) < 0.1) note = " Transparency not measured (reference pen, or the band does not contrast with the paper).";
+    else {
+      let lo = 0, hi = 1;
+      for (let it = 0; it < 40; it++) {
+        let m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3;
+        err(m1) < err(m2) ? hi = m2 : lo = m1;
+      }
+      o = (lo + hi) / 2;
+    }
+    let P = Pfor(o);
+    p.hex = hex(P), p.opacity = Math.round(o * 100) / 100, p.width = Math.round(w * 100) / 100, corr || (S.sub = hex(paper), $("sub").value = S.sub), renderPens(), persist(), invalidate(), done[i] = { bbox: [X0, Y0, X1, Y1], name: p.name }, diag = { bbox: [X0, Y0, X1, Y1], kx: mx(ST.lead + uk), wins: refOK ? [wTop, wBot, wRef] : [wTop, wBot] }, calDraw(), drawProfile(prof, ki, best, sx), $("calRes").innerHTML = `${sw(P)}<strong>${esc(p.name)}</strong>: width ${p.width} mm \xB7 colour ${p.hex} \xB7 opacity ${Math.round(o * 100)}% \xB7 paper ${sw(paper)}${hex(paper)} \xB7 ${sx.toFixed(0)} px/mm.${note}`, setStatus(`${p.name} measured.`);
+    let next = S.pens.findIndex((_, j) => j > i && !done[j]);
+    next >= 0 && ($("calTarget").value = String(next)), e0 && calTip(e0);
+  }
+  function drawProfile(prof, ki, best, sx) {
+    let c = $("profcv");
+    c.style.display = "block";
+    let dpr = window.devicePixelRatio || 1, w = c.clientWidth * dpr, h = 110 * dpr;
+    c.width = w, c.height = h;
+    let x = c.getContext("2d"), n = prof.length, lo = 1 / 0, hi = -1 / 0;
+    for (let v of prof)
+      lo = Math.min(lo, v), hi = Math.max(hi, v);
+    let Y = (v) => h - 8 - (v - lo) / Math.max(1e-6, hi - lo) * (h - 16);
+    x.beginPath();
+    for (let i = 0; i < n; i++) {
+      let X = i / n * w;
+      i ? x.lineTo(X, Y(prof[i])) : x.moveTo(X, Y(prof[i]));
+    }
+    x.strokeStyle = getComputedStyle(document.body).color, x.lineWidth = 1.5, x.stroke(), x.beginPath();
+    let vk = 1 / best.p;
+    for (let i = 0; i < n; i++) {
+      let v = 1 / pitchAt(i / sx), yv = best.co[0] + best.co[1] * Math.min(v, vk) + best.co[2] * Math.max(0, v - vk), X = i / n * w;
+      i ? x.lineTo(X, Y(yv)) : x.moveTo(X, Y(yv));
+    }
+    x.strokeStyle = "#e8a200", x.lineWidth = 2, x.stroke(), x.fillStyle = "#ff2e7e", x.fillRect(ki / n * w - 1, 0, 2, h);
+  }
+  var dragDepth = 0, hasFiles = (e) => [...e.dataTransfer && e.dataTransfer.types || []].includes("Files");
+  window.addEventListener("dragenter", (e) => {
+    hasFiles(e) && (e.preventDefault(), dragDepth++, $("dropOver").hidden = !1);
+  });
+  window.addEventListener("dragover", (e) => {
+    hasFiles(e) && e.preventDefault();
+  });
+  window.addEventListener("dragleave", () => {
+    --dragDepth <= 0 && (dragDepth = 0, $("dropOver").hidden = !0);
+  });
+  window.addEventListener("drop", async (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(), dragDepth = 0, $("dropOver").hidden = !0, drop.classList.remove("on");
+    let f = e.dataTransfer.files[0];
+    if (!f) return;
+    if (f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name)) {
+      if (img && !await askConfirm("Replace the image?", `Open "${f.name}" instead of the current image. Pens and settings stay as they are.`, "Replace")) return;
+      readImage(f);
+      return;
+    }
+    let d;
+    try {
+      d = JSON.parse(await f.text());
+    } catch {
+      setStatus(`"${f.name}" is neither an image nor a Chromahatch file.`);
+      return;
+    }
+    if (isPenFile(d)) return importPens(d, f.name);
+    let isProject = d && d.app === "chromahatch" && d.state, isSettings = d && (d.v === 2 || d.app === "colour-plotter" || Array.isArray(d.pens));
+    if (!isProject && !isSettings) {
+      setStatus(`"${f.name}" is not a Chromahatch project or settings file.`);
+      return;
+    }
+    let what = isProject ? `the project "${f.name}"${d.image ? " with its image" : ""}` : `the settings in "${f.name}" (pens, filters, mix, hatch and export)`;
+    await askConfirm("Open this file?", `Load ${what}. Anything not saved in the current work will be replaced.`, "Open") && (isProject ? await loadProject(d) : await loadProject({ state: d, keepImage: !0 }), projId = null, await refresh("projects"), setStatus(`Opened ${f.name}.`));
+  });
+  window.addEventListener("error", (e) => {
+    e instanceof ErrorEvent && setStatus("Error: " + (e.message || "unknown") + (e.filename ? ` (${e.filename.split("/").pop()}:${e.lineno})` : ""));
+  });
+  window.addEventListener("unhandledrejection", (e) => {
+    setStatus("Error: " + (e.reason && e.reason.message || e.reason));
+  });
+  function syncAll() {
+    $("sub").value = S.sub, renderPens(), renderAdj(), renderMix(), renderStyle(), syncOut(), updateRegNote(), placeDock();
+  }
+  syncAll();
+  setTab(S.tab || "orig");
+  // Keep Generate reachable: when the header scrolls out of view, the Generate block floats at the bottom of the window.
+  try {
+    let hd = document.querySelector("header.top"), rb = $("runBox");
+    new IntersectionObserver((en) => { for (let e of en) rb.classList.toggle("fl", !e.isIntersecting); }, { threshold: 0 }).observe(hd);
+  } catch (e) {}
+  renderGuideBar();
+  window.__chReady = !0, window.__chResult = () => result;
+  Promise.all([refresh("pensets"), refresh("styles"), refresh("projects")]).then(() => {
+    storeMode() === "local" && setStatus("Presets are saved in this browser.");
+  });
