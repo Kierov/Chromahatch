@@ -76,5 +76,36 @@
       }
       return out;
     }
-    return { fit, flatten, point };
+    const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    // Nearest point on a poly-Bézier: { seg (index of its first point), t, d }.
+    function nearest(pts, p) {
+      let best = { seg: 0, t: 0, d: 1e18 };
+      for (let i = 0; i + 3 < pts.length; i += 3) {
+        let b = [pts[i], pts[i + 1], pts[i + 2], pts[i + 3]], bt = 0, bd = 1e18;
+        for (let k = 0; k <= 64; k++) { let t = k / 64, d = len(sub(point(b, t), p)); d < bd && (bd = d, bt = t); }
+        for (let h = 1 / 128; h > 1e-5; h /= 2) for (let t of [bt - h, bt + h]) if (t >= 0 && t <= 1) { let d = len(sub(point(b, t), p)); d < bd && (bd = d, bt = t); }
+        bd < best.d && (best = { seg: i, t: bt, d: bd });
+      }
+      return best;
+    }
+    // Add an anchor at parameter t of the segment starting at index i (de Casteljau: the shape is unchanged).
+    function split(pts, i, t) {
+      let [p0, c1, c2, p3] = pts.slice(i, i + 4), a = lerp(p0, c1, t), b = lerp(c1, c2, t), c = lerp(c2, p3, t), d = lerp(a, b, t), e = lerp(b, c, t), m = lerp(d, e, t);
+      return [...pts.slice(0, i), p0, a, d, m, e, c, p3, ...pts.slice(i + 4)];
+    }
+    // Remove the anchor at index k (multiple of 3). Inner anchor: the two segments are refitted as one, keeping the outer tangents.
+    // End anchor: its segment is dropped. Returns null when nothing would be left.
+    function removeAnchor(pts, k) {
+      let n = (pts.length - 1) / 3;
+      if (n <= 1) return null;
+      if (k === 0) return pts.slice(3);
+      if (k === pts.length - 1) return pts.slice(0, -3);
+      let S = [];
+      for (let s of [k - 3, k]) { let b = pts.slice(s, s + 4); for (let j = s === k - 3 ? 0 : 1; j <= 32; j++) S.push(point(b, j / 32)); }
+      let p0 = pts[k - 3], p3 = pts[k + 3], t1 = norm(sub(len(sub(pts[k - 2], p0)) > 1e-9 ? pts[k - 2] : pts[k - 1], p0)), t2 = norm(sub(len(sub(pts[k + 2], p3)) > 1e-9 ? pts[k + 2] : pts[k + 1], p3));
+      let m = S.length - 1, u = chord(S, 0, m), bz = generate(S, 0, m, u, t1, t2);
+      for (let it = 0; it < 6; it++) u = reparam(S, 0, m, u, bz), bz = generate(S, 0, m, u, t1, t2);
+      return [...pts.slice(0, k - 3), ...bz, ...pts.slice(k + 4)];
+    }
+    return { fit, flatten, point, nearest, split, removeAnchor };
   })();

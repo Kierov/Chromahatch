@@ -26,8 +26,8 @@
       }
       ,
       {
-        id: "flow", name: "Edge flow", flow: !0, onlyLayout: "stream",
-        blurb: "A smooth direction at every point, following the image's edges and your drawn guides. Lines bend continuously instead of turning patch by patch. Works with the Streamlines layout.",
+        id: "flow", name: "Edge flow", flow: !0, layouts: ["stream", "tour"],
+        blurb: "A smooth direction at every point, following the image's edges and your drawn guides. Lines bend continuously instead of turning patch by patch. Works with the Streamlines and One-line tour layouts.",
         params: [
           { key: "smooth", label: "Smoothness mm", type: "number", min: 0.5, step: 0.5, def: 3, tip: "How far edge directions are averaged. Small = lines hug every detail; large = calm, sweeping curves." },
           { key: "across", label: "Lines run", type: "select", options: [[0, "Along edges"], [1, "Across edges"]], def: 0, tip: "Along: lines run parallel to the nearby edges. Across: they cross them. Applies to drawn guides too." },
@@ -51,6 +51,14 @@
           { key: "maxsep", label: "Max line spacing mm", type: "number", min: 0.5, step: 0.1, def: 2, marks: ["dashes"], tip: "Widest gap between lines in the lightest areas. Lighter than that, lines turn into dashes so the tone stays right." },
           { key: "minLine", label: "Shortest line mm", type: "number", min: 0.5, step: 0.5, def: 3, tip: "Lines shorter than this are not drawn. Higher = calmer image, fewer pen lifts." },
           { key: "stop", label: "Line ends", type: "select", options: [[0.5, "Close (dense)"], [0.7, "Balanced"], [0.9, "Early (open)"]], def: 0.5, tip: "How close a line may come to its neighbour before it stops, as a share of the spacing. Closer = fewer gaps where lines converge, but bunched ends." }
+        ] },
+      { id: "tour", name: "One-line tour (TSP)", ownMark: !0,
+        blurb: "Dots placed by tone, joined into one continuous line per pen (travelling-salesman art). Follow direction above 1 makes the line prefer running along the Direction: dial angle, patches or edge flow.",
+        params: [
+          { key: "place", label: "Dots", type: "select", options: [[0, "Free (stipple)"], [1, "On flow rows"]], def: 0, tip: "Free: dots scattered evenly by tone, the classic look. On flow rows: dots sit on evenly spaced lines that follow the Direction, so the tour runs in ordered rows and hops between them." },
+          { key: "follow", label: "Follow direction", type: "range", min: 1, max: 6, step: 0.5, def: 1, unit: "×", tip: "How much more a hop across the direction costs than one along it. 1 = classic TSP, any direction; 3 = the line mostly runs with the edges." },
+          { key: "maxsep", label: "Max dot spacing mm", type: "number", min: 1, step: 0.5, def: 6, tip: "Widest dot spacing in light areas. Lighter than that, dots are dropped at random so tone stays right; the line then makes longer jumps there." },
+          { key: "hop", label: "Lift over jumps mm", type: "number", min: 0, step: 1, def: 0, tip: "0 = never lift: one unbroken line per pen (true TSP art; long jumps across light areas add some ink). Otherwise jumps longer than this are travelled with the pen up." }
         ] }
     ];
     // ---------- Marks ----------
@@ -244,7 +252,10 @@
       { id: "squiggle", name: "Squiggle", dir: "dial", layout: "rows", mark: "waves" },
       { id: "edgesquiggle", name: "Edge squiggle", dir: "patches", layout: "rows", mark: "waves" },
       { id: "flowlines", name: "Flow lines", dir: "flow", layout: "stream", mark: "dashes" },
-      { id: "flowsquiggle", name: "Flow squiggle", dir: "flow", layout: "stream", mark: "waves" }
+      { id: "flowsquiggle", name: "Flow squiggle", dir: "flow", layout: "stream", mark: "waves" },
+      { id: "tsp", name: "TSP art", dir: "dial", layout: "tour", mark: "dashes", set: { tour: { place: 0, follow: 1 } } },
+      { id: "tspflow", name: "TSP edge flow", dir: "flow", layout: "tour", mark: "dashes", set: { tour: { place: 0, follow: 3 } } },
+      { id: "tsprows", name: "TSP flow rows", dir: "flow", layout: "tour", mark: "dashes", set: { tour: { place: 1, follow: 3 } } }
     ];
     const byId = (L, id) => L.find((x) => x.id === id) || L[0], ALL = [...DIRS, ...LAYOUTS, ...MARKS];
     const defaults = (c) => Object.fromEntries(c.params.map((p) => [p.key, p.def]));
@@ -292,9 +303,10 @@
     // ctx: { sample, W, H, pen, index, pens, style, field, dist }
     function generate({ sample, W, H, pen, index, pens, style, field, dist }) {
       let { dir, layout, mark } = resolve(style), P = style.params[mark.id];
-      if (dir.onlyLayout && layout.id !== dir.onlyLayout) layout = byId(LAYOUTS, dir.onlyLayout);
-      if (layout.id === "stream") {
-        let off = (pen.angle - (pens.length ? pens[0].angle : pen.angle)) * Math.PI / 180, dirAt;
+      if (dir.layouts && !dir.layouts.includes(layout.id)) layout = byId(LAYOUTS, dir.layouts[0]);
+      let dirAt = () => 0;
+      if (layout.id === "stream" || layout.id === "tour") {
+        let off = (pen.angle - (pens.length ? pens[0].angle : pen.angle)) * Math.PI / 180;
         if (dir.flow && field && field.kind === "flow") {
           let F = field, sx = (F.w - 1) / W, sy = (F.h - 1) / H;
           dirAt = (x, y) => {
@@ -306,6 +318,7 @@
           let F = field, sx = F.w / W, sy = F.h / H;
           dirAt = (x, y) => F.angles[F.labels[Math.min(F.h - 1, Math.max(0, y * sy | 0)) * F.w + Math.min(F.w - 1, Math.max(0, x * sx | 0))]] * Math.PI / 180 + off;
         } else { let a = pen.angle * Math.PI / 180; dirAt = () => a; }
+        if (layout.id === "tour") return Tour.draw({ sample, W, H, pen, index, P: style.params.tour, dirAt });
         let LP = style.params[layout.id], [sepAt, sepMax, sepMin] = mark.sepFor(sample, pen, LP, P);
         let lines = Stream.trace(dirAt, sepAt, { W, H, sepMax, sepMin, step: 0.3, minLen: Math.max(0.5, +LP.minLine || 3), test: +LP.stop || 0.5 });
         // tone from the spacing the lines actually got (they bunch where they end and leave gaps where no new line fits)

@@ -5,8 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chromahatch</title>
 <meta name="claude:search" content="Chromahatch is a browser tool that turns a colour image into pen-plotter drawings using the real colours of the pens you own. You set the paper and pens, it works out how densely each pen should hatch each area so overlapping inks mix to the image colours, previews the result and exports layered SVG and per-pen G-code. Hatch styles include straight parallel lines and edge-following patches. Tabs for pens, image filters, colour mix, hatch style with an angle dial, export, and pen calibration from a photo of a test sheet.">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+@font-face{font-family:'Inter';font-style:normal;font-display:swap;font-weight:400;src:url(fonts/ui/inter-latin-ext-400-normal.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'Inter';font-style:normal;font-display:swap;font-weight:400;src:url(fonts/ui/inter-latin-400-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Inter';font-style:normal;font-display:swap;font-weight:500;src:url(fonts/ui/inter-latin-ext-500-normal.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'Inter';font-style:normal;font-display:swap;font-weight:500;src:url(fonts/ui/inter-latin-500-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Inter';font-style:normal;font-display:swap;font-weight:600;src:url(fonts/ui/inter-latin-ext-600-normal.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'Inter';font-style:normal;font-display:swap;font-weight:600;src:url(fonts/ui/inter-latin-600-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Space Grotesk';font-style:normal;font-display:swap;font-weight:500;src:url(fonts/ui/space-grotesk-latin-ext-500-normal.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'Space Grotesk';font-style:normal;font-display:swap;font-weight:500;src:url(fonts/ui/space-grotesk-latin-500-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Space Grotesk';font-style:normal;font-display:swap;font-weight:600;src:url(fonts/ui/space-grotesk-latin-ext-600-normal.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'Space Grotesk';font-style:normal;font-display:swap;font-weight:600;src:url(fonts/ui/space-grotesk-latin-600-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Space Grotesk';font-style:normal;font-display:swap;font-weight:700;src:url(fonts/ui/space-grotesk-latin-ext-700-normal.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'Space Grotesk';font-style:normal;font-display:swap;font-weight:700;src:url(fonts/ui/space-grotesk-latin-700-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+</style>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#eef0f4,#0d0f14);--card:light-dark(#ffffff,#161920);--panel:light-dark(#f4f5f8,#1d2129);--line:light-dark(#dcdfe6,#2b303b);--ink:light-dark(#14161c,#e8e9ee);--mute:light-dark(#5d6372,#98a0b0);--acc:light-dark(#2440b3,#8fa3ff);--accInk:light-dark(#fff,#0b0e1a);--cy:#13a9d6;--mg:#e2207e;--yl:#f2c500;--ok:light-dark(#17803d,#53d18a)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -46,7 +58,7 @@ label{font-size:12.5px;color:var(--mute);display:grid;gap:3px}
   <div class="brand">
     <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect x="1" y="1" width="32" height="32" rx="8" fill="none" stroke="currentColor" stroke-opacity=".25"/>
       <g stroke-width="2.2" stroke-linecap="round"><path d="M7 25 25 7M7 19 19 7M13 27 27 13" stroke="#13a9d6"/><path d="M7 9 25 27M7 15 19 27M13 7 27 21" stroke="#e2207e" stroke-opacity=".85"/><path d="M6 17H28M6 12H28M6 22H28" stroke="#f2c500" stroke-opacity=".9"/></g></svg>
-    <h1>Chromahatch <small id="ver" title="v23 — Export / Import pens (pens, calibration and substrate as a shareable file). v22 — Streamlines layout, Edge flow direction, crossing (purple) guides, Along/Across flips guides too. v21 — hand-drawn guides. v20 — floating Generate. v19 — Edge squiggle seams fixed." style="font-size:12px;font-weight:600;color:var(--mute);vertical-align:middle">v23</small></h1>
+    <h1>Chromahatch <small id="ver" title="v28 — guides: double-click the curve to add a point, a point to remove it (in drawing mode). v27 — TSP styles (one continuous line: TSP art, TSP edge flow, TSP flow rows); pens can be switched off without removing them; Skip unseen ink option on Colour mix; guide bar only on Colour mix and Hatch, with the patches toggle in it. v26 — back to v23 (Text tab removed); interface fonts built into the page (no Google). v23 — Export / Import pens (pens, calibration and substrate as a shareable file). v22 — Streamlines layout, Edge flow direction, crossing (purple) guides, Along/Across flips guides too. v21 — hand-drawn guides. v20 — floating Generate. v19 — Edge squiggle seams fixed." style="font-size:12px;font-weight:600;color:var(--mute);vertical-align:middle">v28</small></h1>
   </div>
   <div class="proj">
     <select id="projSel" aria-label="Saved projects"><option value="">Unsaved project</option></select>
@@ -100,8 +112,9 @@ details>summary{cursor:pointer;font-weight:600;font-family:"Space Grotesk",Inter
 <section id="ctl" class="grp">
   <style>
   .pens{display:grid;gap:4px}
-  .pen,.penhead,.allpens{display:grid;grid-template-columns:16px 28px minmax(0,1fr) 40px 46px 40px 26px;gap:3px;align-items:center}
+  .pen,.penhead,.allpens{display:grid;grid-template-columns:16px 18px 28px minmax(0,1fr) 40px 46px 40px 26px;gap:3px;align-items:center}
   .pen{padding:3px 4px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+  .pen .penuse{min-height:auto;margin:0;width:16px;height:16px}.pen.off>input:not(.penuse){opacity:.4}
   .pen.dragging{opacity:.5;outline:2px dashed var(--acc)}
   .penhead{font-size:11.5px;color:var(--mute);padding:0 5px}
   .pen input,.allpens input{font-size:14px;min-height:30px;padding:3px 4px}
@@ -111,7 +124,7 @@ details>summary{cursor:pointer;font-weight:600;font-family:"Space Grotesk",Inter
   .grip{cursor:grab;touch-action:none;color:var(--mute);font-size:14px;line-height:1;text-align:center;user-select:none;border-radius:4px;padding:6px 0}
   .pen button{min-height:30px;min-width:24px;padding:0;font-size:13px}
   .allpens{padding:4px;border:1px dashed var(--line);border-radius:8px}
-  .allpens span{grid-column:1/4;font-size:12.5px;color:var(--mute)}
+  .allpens span{grid-column:1/5;font-size:12.5px;color:var(--mute)}
   .allpens button{grid-column:span 2;min-height:30px;padding:0 6px;font-size:13px}
   .sub{display:flex;gap:10px;align-items:center}
   .sub input[type=color]{width:40px;height:40px;padding:2px}
@@ -126,7 +139,7 @@ details>summary{cursor:pointer;font-weight:600;font-family:"Space Grotesk",Inter
         <button id="penSetSaveAs">Save as…</button><button id="penSetUpdate" title="Overwrite the selected saved set">Update</button><button id="penSetDel">Delete</button>
       </div>
       <div class="sub"><input type="color" id="sub" aria-label="Substrate colour"><div><strong>Substrate</strong><div class="note">Paper or board colour</div></div></div>
-      <div class="penhead"><span></span><span></span><span>Name</span><span title="Opacity: 0 = see-through ink that darkens what is under it; 100 = covers it">Op %</span><span title="Drawn line width in mm; also the hatch spacing at full coverage">Width</span><span title="Hatch direction in degrees; easiest to set on the Hatch tab's dial">Angle</span><span></span></div>
+      <div class="penhead"><span></span><span title="Use: untick to leave a pen out of the colour mix without removing it">Use</span><span></span><span>Name</span><span title="Opacity: 0 = see-through ink that darkens what is under it; 100 = covers it">Op %</span><span title="Drawn line width in mm; also the hatch spacing at full coverage">Width</span><span title="Hatch direction in degrees; easiest to set on the Hatch tab's dial">Angle</span><span></span></div>
       <div class="pens" id="pens"></div>
       <div class="allpens"><span>All pens</span><input type="number" id="allOp" min="0" max="100" step="5" placeholder="—" aria-label="Opacity for all pens"><input type="number" id="allW" min="0.1" max="3" step="0.05" placeholder="—" aria-label="Width for all pens"><button id="allApply" title="Set the filled-in values on every pen">Apply</button></div>
       <div class="row"><button id="addPen">Add pen</button><button id="pensExport" title="Save these pens, their calibration and the substrate as a small file you can share or keep">Export pens</button><button id="pensImport" title="Load pens and substrate from a Chromahatch pen file. Your image and other settings stay.">Import pens</button><input type="file" id="pensFile" accept=".json,application/json" hidden></div>
@@ -150,7 +163,7 @@ details>summary{cursor:pointer;font-weight:600;font-family:"Space Grotesk",Inter
   .slot{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}.slot>label{font-weight:600}.slot .note{margin:4px 0 6px}
 .run.fl{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 10px;box-shadow:0 6px 24px #0003}
   .run.fl #go{min-width:160px}
-.gbar{position:absolute;left:10px;top:10px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 2px 10px #0002;z-index:5;max-width:calc(100% - 20px)}.gbar[hidden]{display:none}.gbar button{min-height:36px;padding:0 10px}.gbar button[aria-pressed=true]{background:#ff2e7e;color:#fff;border-color:#ff2e7e}.gbar span{font-size:12px;color:var(--mute);padding:0 6px}
+.gbar{position:absolute;left:10px;top:10px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 2px 10px #0002;z-index:5;max-width:calc(100% - 20px)}.gbar[hidden]{display:none}.gbar button{min-height:36px;padding:0 10px}.gbar button[aria-pressed=true]{background:#ff2e7e;color:#fff;border-color:#ff2e7e}.gbar span{font-size:12px;color:var(--mute);padding:0 6px}.gbar .gfield{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--ink);padding:0 8px;border-left:1px solid var(--line);min-height:36px}.gbar .gfield[hidden]{display:none}.gbar .gfield input{min-height:auto;margin:0}
   #cv.gdraw{cursor:crosshair}
   .gbar .gt-f{border-color:#ff2e7e;color:#c21a63}.gbar .gt-x{border-color:#8b3dff;color:#6a2bd1}
   .rng{display:flex;flex-direction:column;gap:2px}.rng span{display:flex;justify-content:space-between;gap:6px}.rng output{color:var(--mute);font-variant-numeric:tabular-nums}
@@ -188,7 +201,6 @@ details>summary{cursor:pointer;font-weight:600;font-family:"Space Grotesk",Inter
       <h2>Hatch style</h2>
       <label title="Ready-made combinations. Change any of the three parts below to make your own.">Style<select id="styleSel"></select></label>
       <div id="slots"></div>
-      <div id="fieldRow" hidden><label style="display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="showField" checked style="min-height:auto">Show patches and their directions on the preview</label></div>
     </div>
     <div class="card" id="dialCard">
       <h2>Angles</h2>
@@ -306,7 +318,7 @@ tr.off td{opacity:.5}
 <section class="view">
   <div id="stageView" class="grp">
     <div class="vhead"><h3 id="viewTitle">Original</h3><span class="note" id="viewNote"></span></div>
-    <div class="stage" id="stage"><canvas id="cv" hidden></canvas><div class="gbar" id="guideBar" hidden><button id="gDraw" aria-pressed="false" title="Draw direction guides on the image. Drag to draw a curve; drag its handles to reshape; click a curve to select it. Pan with two fingers or the middle mouse button while drawing.">Draw guides</button><button id="gType" title="Pink guides: lines run along them. Purple guides: lines run across them. Sets the type for new guides and switches the selected one.">New: following</button><button id="gUndo" title="Undo the last guide change">Undo</button><button id="gDel" title="Delete the selected guide (or press Delete)">Delete</button><button id="gClear" title="Remove all guides">Clear</button><span id="gInfo"></span></div><div class="zoom" id="zoomBar" hidden><button id="zOut" title="Zoom out" aria-label="Zoom out">−</button><span id="zPct">100%</span><button id="zIn" title="Zoom in" aria-label="Zoom in">+</button><button id="zFit" title="Fit the whole image (or double-click the preview)">Fit</button></div><div class="empty" id="empty">Load an image on the Image tab to start.</div></div>
+    <div class="stage" id="stage"><canvas id="cv" hidden></canvas><div class="gbar" id="guideBar" hidden><button id="gDraw" aria-pressed="false" title="Draw direction guides on the image. Drag to draw a curve; drag its handles to reshape; click a curve to select it. Pan with two fingers or the middle mouse button while drawing.">Draw guides</button><button id="gType" title="Pink guides: lines run along them. Purple guides: lines run across them. Sets the type for new guides and switches the selected one.">New: following</button><button id="gUndo" title="Undo the last guide change">Undo</button><button id="gDel" title="Delete the selected guide (or press Delete)">Delete</button><button id="gClear" title="Remove all guides">Clear</button><span id="gInfo"></span><label id="fieldRow" class="gfield" hidden title="Show the patches or flow directions on the preview"><input type="checkbox" id="showField" checked>Patches &amp; directions</label></div><div class="zoom" id="zoomBar" hidden><button id="zOut" title="Zoom out" aria-label="Zoom out">−</button><span id="zPct">100%</span><button id="zIn" title="Zoom in" aria-label="Zoom in">+</button><button id="zFit" title="Fit the whole image (or double-click the preview)">Fit</button></div><div class="empty" id="empty">Load an image on the Image tab to start.</div></div>
   </div>
   <div id="calView" class="grp" hidden>
     <div class="vhead"><h3>Test sheet photo</h3><span class="note">Drag a box around a strip</span></div>

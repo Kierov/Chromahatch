@@ -32,9 +32,11 @@
         for (let i = 0; i < n; i++) s += cov[i];
         return d0 * d0 * opt.wL + d1 * d1 + d2 * d2 + lam * s;
       }, G = 0.6180339887;
+      let lock = new Uint8Array(n);
       function descend(cov) {
         for (let sweep = 0; sweep < 4; sweep++)
           for (let i = 0; i < n; i++) {
+            if (lock[i]) { cov[i] = 0; continue; }
             let a = 0, b = cMax, x1 = b - G * (b - a), x2 = a + G * (b - a);
             cov[i] = x1;
             let f1 = f(cov);
@@ -53,21 +55,37 @@
           }
         return f(cov);
       }
+      let vis = (+opt.vis || 0) / 100, lab2 = [0, 0, 0], tmp2 = [0, 0, 0];
       return function(targetLab) {
-        T = targetLab;
-        let a = new Float64Array(n), fa = descend(a), b = new Float64Array(n).fill(cMax * 0.5), fb = descend(b);
-        return fa <= fb ? a : b;
+        T = targetLab, lock.fill(0);
+        let a = new Float64Array(n), fa = descend(a), b = new Float64Array(n).fill(cMax * 0.5), fb = descend(b), c = fa <= fb ? a : b;
+        // Unseen ink: drop the pen whose ink changes the result least, if below the threshold; re-fit the rest; repeat.
+        for (; vis > 0;) {
+          mix(sub, pens, c, tmp2), oklab(tmp2[0], tmp2[1], tmp2[2], lab2);
+          let l0 = lab2[0], a0 = lab2[1], b0 = lab2[2], worst = -1, wd = 1e9;
+          for (let i = 0; i < n; i++) {
+            if (c[i] <= 0 || lock[i]) continue;
+            let keep = c[i];
+            c[i] = 0, mix(sub, pens, c, tmp2), oklab(tmp2[0], tmp2[1], tmp2[2], lab2), c[i] = keep;
+            let d = Math.hypot(lab2[0] - l0, lab2[1] - a0, lab2[2] - b0);
+            d < wd && (wd = d, worst = i);
+          }
+          if (worst < 0 || wd >= vis) break;
+          lock[worst] = 1, c[worst] = 0, descend(c);
+        }
+        return c;
       };
     }
     async function buildMaps(rgba, w, h, pens, subHex, opt, progress) {
-      let sub = hex2lin(subHex), subRGB = hex2rgb(subHex), n = pens.length, N = w * h, maps = pens.map(() => new Float32Array(N)), solve = makeSolver(pens, sub, opt), cache = /* @__PURE__ */ new Map(), lab = [0, 0, 0], yieldEvery = 4e3;
+      // pens switched off on the Pens tab get empty maps (no lines); the rest are solved without them
+      let act = pens.map((p, i) => p.off ? -1 : i).filter((i) => i >= 0), sub = hex2lin(subHex), subRGB = hex2rgb(subHex), n = act.length, N = w * h, maps = pens.map(() => new Float32Array(N)), solve = makeSolver(act.map((i) => pens[i]), sub, opt), cache = /* @__PURE__ */ new Map(), lab = [0, 0, 0], yieldEvery = 4e3;
       for (let p = 0; p < N; p++) {
         let a = rgba[p * 4 + 3] / 255, r = Math.round(rgba[p * 4] * a + subRGB[0] * (1 - a)), g = Math.round(rgba[p * 4 + 1] * a + subRGB[1] * (1 - a)), b = Math.round(rgba[p * 4 + 2] * a + subRGB[2] * (1 - a)), key = r >> 2 << 12 | g >> 2 << 6 | b >> 2, cov = cache.get(key);
         if (!cov) {
           let q = (v) => LUT[Math.min(255, (v >> 2) * 4 + 2)];
           oklab(q(r), q(g), q(b), lab), cov = solve(lab.slice()), cache.set(key, cov);
         }
-        for (let i = 0; i < n; i++) maps[i][p] = cov[i];
+        for (let i = 0; i < n; i++) maps[act[i]][p] = cov[i];
         progress && p % yieldEvery === 0 && await progress(p / N);
       }
       return { maps, unique: cache.size };

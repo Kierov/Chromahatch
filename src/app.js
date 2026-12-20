@@ -28,7 +28,8 @@
     { key: "lambda", label: "Ink saving", min: 0, max: 0.05, step: 1e-3, def: 2e-3, tip: "Trades colour accuracy for fewer lines. 0 = most accurate." },
     { key: "wL", label: "Lightness weight", min: 0.5, max: 4, step: 0.1, def: 1.5, tip: "Above 1 favours getting light and dark right over getting hue right." },
     { key: "res", label: "Map cell mm", min: 0.25, max: 3, step: 0.05, def: 0.5, tip: "Size of one colour sample on paper. Smaller = more detail, slower." },
-    { key: "smooth", label: "Smoothing", min: 0, max: 6, step: 1, def: 1, tip: "Blurs each pen's density map by this many cells so density changes gradually." }
+    { key: "smooth", label: "Smoothing", min: 0, max: 6, step: 1, def: 1, tip: "Blurs each pen's density map by this many cells so density changes gradually." },
+    { key: "vis", label: "Skip unseen ink ΔE", min: 0, max: 10, step: 0.5, def: 0, tip: "Leaves a pen out wherever its ink would change the colour by less than this (Oklab ΔE × 100; about 2 is just noticeable), and lets the other pens make up the difference. Example: light pens under near-black. 0 = off. Try 2–4." }
   ], OUT = ["width", "offX", "offY", "reg", "regEvery", "regSize", "regGap", "bar", "barSize"], GK = ["feed", "travel", "header", "down", "up", "footer"], DEF = {
     v: 2,
     sub: "#ffffff",
@@ -61,7 +62,7 @@ G4 P0.15`, footer: "M5" },
     return s.g.footer === `M5
 G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
   }
-  var cleanPen = (q) => ({ name: String(q.name || "Pen").slice(0, 40), hex: /^#[0-9a-f]{6}$/i.test(q.hex) ? q.hex : "#808080", opacity: Math.max(0, Math.min(1, +q.opacity || 0)), width: Math.max(0.05, +q.width || 0.5), angle: ((+q.angle || 0) % 180 + 180) % 180 });
+  var cleanPen = (q) => ({ name: String(q.name || "Pen").slice(0, 40), hex: /^#[0-9a-f]{6}$/i.test(q.hex) ? q.hex : "#808080", opacity: Math.max(0, Math.min(1, +q.opacity || 0)), width: Math.max(0.05, +q.width || 0.5), angle: ((+q.angle || 0) % 180 + 180) % 180, ...q.off ? { off: !0 } : {} });
   function normalize(x) {
     let s = clone(DEF);
     if (!x || typeof x != "object") return s;
@@ -114,8 +115,9 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
   };
   function renderPens() {
     $("pens").innerHTML = S.pens.map((p, i) => `
-  <div class="pen" data-i="${i}">
+  <div class="pen${p.off ? " off" : ""}" data-i="${i}">
     <span class="grip" tabindex="0" role="button" aria-label="Drag to reorder ${esc(p.name)}; arrow keys move it" data-i="${i}">\u283F</span>
+    <input type="checkbox" class="penuse" ${p.off ? "" : "checked"} data-i="${i}" data-k="use" title="Use this pen. Untick to leave it out of the colour mix without removing it." aria-label="Use pen ${i + 1}">
     <input type="color" value="${esc(p.hex)}" data-i="${i}" data-k="hex" aria-label="Pen ${i + 1} colour">
     <input type="text" value="${esc(p.name)}" data-i="${i}" data-k="name" aria-label="Pen ${i + 1} name">
     <input type="number" min="0" max="100" step="5" value="${Math.round(p.opacity * 100)}" data-i="${i}" data-k="opacity" aria-label="Pen ${i + 1} opacity %">
@@ -129,6 +131,7 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
   }
   $("pens").addEventListener("input", (e) => {
     let t = e.target, i = +t.dataset.i, k = t.dataset.k;
+    if (k === "use") { t.checked ? delete S.pens[i].off : S.pens[i].off = !0; t.closest(".pen").classList.toggle("off", !t.checked), persist(), invalidate(); return; }
     k && (S.pens[i][k] = k === "opacity" ? Math.max(0, Math.min(100, +t.value || 0)) / 100 : k === "width" ? Math.max(0.05, +t.value || 0.05) : k === "angle" ? ((+t.value || 0) % 180 + 180) % 180 : t.value, k !== "opacity" && k !== "width" && penLists(), persist(), invalidate());
   });
   $("pens").addEventListener("click", (e) => {
@@ -318,7 +321,7 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
   $("layerSel").onchange = () => draw();
   // Hatch style = Direction + Layout + Mark. The Style menu offers presets; any other combination shows as Custom.
   var SLOTS = [["dir", "Direction", Compose.DIRS], ["layout", "Layout", Compose.LAYOUTS], ["mark", "Mark", Compose.MARKS]];
-  var presetOf = () => Compose.PRESETS.find((p) => p.dir === S.style.dir && p.layout === S.style.layout && p.mark === S.style.mark);
+  var presetOf = () => Compose.PRESETS.find((p) => p.dir === S.style.dir && p.layout === S.style.layout && (p.mark === S.style.mark || Compose.resolve(S.style).layout.ownMark) && Object.entries(p.set || {}).every(([c, o]) => Object.entries(o).every(([k, v]) => +(S.style.params[c] || {})[k] === v)));
   function paramHTML(c, P, regions, C) {
     return c.params.filter((p) => (!p.regions || regions) && (!p.layouts || p.layouts.includes(C.layout.id)) && (!p.marks || p.marks.includes(C.mark.id))).map((p) => {
       let a = `data-c="${c.id}" data-p="${p.key}"`, t = esc(p.tip || "");
@@ -327,18 +330,20 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
   }
   function renderStyle() {
     let C0 = Compose.resolve(S.style);
-    C0.dir.onlyLayout && S.style.layout !== C0.dir.onlyLayout && (S.style.layout = C0.dir.onlyLayout);
+    C0.dir.layouts && !C0.dir.layouts.includes(S.style.layout) && (S.style.layout = C0.dir.layouts[0]);
     let pr = presetOf(), C = Compose.resolve(S.style), regions = !!C.dir.regions && C.layout.id === "rows";
     $("styleSel").innerHTML = Compose.PRESETS.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("") + (pr ? "" : '<option value="custom">Custom</option>'), $("styleSel").value = pr ? pr.id : "custom";
-    $("slots").innerHTML = SLOTS.map(([k, label, L]) => {
+    $("slots").innerHTML = SLOTS.filter(([k]) => !(k === "mark" && C.layout.ownMark)).map(([k, label, L]) => {
       let c = C[k], P = S.style.params[c.id] || (S.style.params[c.id] = Compose.defaults(c));
       return `<div class="slot"><label>${label}<select data-slot="${k}" ${L.length < 2 ? "disabled" : ""}>${L.map((x) => `<option value="${x.id}" ${x.id === c.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label><p class="note">${esc(c.blurb || "")}${L.length < 2 ? " More options coming." : ""}</p><div class="g2">${paramHTML(c, P, regions, C)}</div></div>`;
-    }).join(""), $("dialCard").hidden = !1, $("fieldRow").hidden = !(C.dir.field || C.dir.flow), renderGuideBar();
+    }).join(""), $("dialCard").hidden = !1, hasField = !!(C.dir.field || C.dir.flow), renderGuideBar(), fieldRowSync();
   }
+  var hasField, fieldRowSync = () => { $("fieldRow").hidden = !hasField || S.tab !== "plot"; };
   $("showField").onchange = () => draw();
   $("styleSel").onchange = () => {
     let p = Compose.PRESETS.find((x) => x.id === $("styleSel").value);
-    p && (S.style.dir = p.dir, S.style.layout = p.layout, S.style.mark = p.mark), renderStyle(), persist(), invalidate();
+    if (p) { S.style.dir = p.dir, S.style.layout = p.layout, S.style.mark = p.mark; for (let [c, o] of Object.entries(p.set || {})) Object.assign(S.style.params[c] || (S.style.params[c] = {}), o); }
+    renderStyle(), persist(), invalidate();
   };
   $("slots").addEventListener("change", (e) => {
     let k = e.target.dataset.slot;
@@ -588,7 +593,7 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
     });
     let up = (e) => { pts.delete(e.pointerId), pts.size < 2 && (pinch = 0), pts.size || cv.classList.remove("drag"); };
     cv.addEventListener("pointerup", up), cv.addEventListener("pointercancel", up);
-    cv.addEventListener("dblclick", () => { Z.z = 1, Z.tx = Z.ty = 0, redraw(); });
+    cv.addEventListener("dblclick", () => { GE.on || (Z.z = 1, Z.tx = Z.ty = 0, redraw()); });
     $("zIn").onclick = () => zoomAt(1.6, cv.width / 2, cv.height / 2), $("zOut").onclick = () => zoomAt(1 / 1.6, cv.width / 2, cv.height / 2), $("zFit").onclick = () => { Z.z = 1, Z.tx = Z.ty = 0, redraw(); };
   }
   // ---------- Guide editor ----------
@@ -605,7 +610,7 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
     $("gUndo").disabled = !GE.undo.length, $("gDel").disabled = GE.sel < 0, $("gClear").disabled = !n;
     let C = Compose.resolve(S.style), used = (C.dir.id === "patches" || C.dir.id === "flow") && +S.style.params[C.dir.id].guide > 0;
     $("gType").textContent = GE.type ? "New: crossing" : "New: following", $("gType").className = GE.type ? "gt-x" : "gt-f";
-    $("gInfo").textContent = `${n} guide${n === 1 ? "" : "s"}` + (n && !used ? " \u00b7 not used: set Direction to Edge patches or Edge flow" : "") + (n && used && result && result.stale ? " \u00b7 press Generate" : "");
+    $("gInfo").textContent = `${n} guide${n === 1 ? "" : "s"}` + (n && !used ? " \u00b7 not used: set Direction to Edge patches or Edge flow" : "") + (n && used && result && result.stale ? " \u00b7 press Generate" : "") + (GE.on && GE.sel >= 0 ? " \u00b7 double-click the curve to add a point, a square point to remove it" : "");
     $("cv").classList.toggle("gdraw", GE.on);
   }
   function gHit(px, py) {
@@ -626,7 +631,7 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
       if (!GE.on || !GV || e.button !== 0 || active != null || !e.isPrimary) return;
       e.stopImmediatePropagation(), cv.setPointerCapture(e.pointerId), active = e.pointerId;
       let [px, py] = at(e), h = gHit(px, py);
-      if (h && h.i >= 0) { gSnap(), GE.drag = { ...h, last: gFromScreen(px, py) }; return; }
+      if (h && h.i >= 0) { GE.drag = { ...h, last: gFromScreen(px, py), moved: !1 }; return; }
       if (h) { GE.sel = h.g, GE.type = S.guides[h.g].t ? 1 : 0, GE.drag = null, GE.stroke = null, renderGuideBar(), redraw(); return; }
       GE.stroke = [[px, py]], GE.sel = -1, renderGuideBar();
     }, { capture: !0 });
@@ -635,6 +640,7 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
       e.stopImmediatePropagation();
       let [px, py] = at(e);
       if (GE.drag) {
+        GE.drag.moved || (gSnap(), GE.drag.moved = !0);
         let q = gFromScreen(px, py), d = [q[0] - GE.drag.last[0], q[1] - GE.drag.last[1]], P = S.guides[GE.drag.g].p, i = GE.drag.i;
         for (let j of i % 3 === 0 ? [i - 1, i, i + 1] : [i]) P[j] && (P[j] = [P[j][0] + d[0], P[j][1] + d[1]]);
         GE.drag.last = q, redraw();
@@ -643,7 +649,7 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
     let end = (e) => {
       if (e.pointerId !== active) return;
       e.stopImmediatePropagation(), active = null;
-      if (GE.drag) { GE.drag = null, gChanged(); return; }
+      if (GE.drag) { let mv = GE.drag.moved; GE.drag = null, mv && gChanged(); return; }
       if (GE.stroke) {
         let dpr = window.devicePixelRatio || 1, pts = GE.stroke.map(([x, y]) => [(x - Z.tx) / Z.z, (y - Z.ty) / Z.z]), c = Bez.fit(pts, 2.5 * dpr / Z.z);
         GE.stroke = null;
@@ -652,6 +658,21 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
         } else redraw();
       }
     };
+    // double-click in drawing mode: on a square anchor of the selected guide removes it, on its curve adds one
+    cv.addEventListener("dblclick", (e) => {
+      if (!GE.on || !GV || GE.sel < 0 || !S.guides[GE.sel]) return;
+      let [px, py] = at(e), g = S.guides[GE.sel], h = gHit(px, py), dpr = window.devicePixelRatio || 1;
+      if (h && h.g === GE.sel && h.i >= 0 && h.i % 3 === 0) {
+        let r = Bez.removeAnchor(g.p, h.i);
+        gSnap(), r ? (g.p = r) : (S.guides.splice(GE.sel, 1), GE.sel = -1), gChanged();
+        setStatus(r ? "Point removed. Undo brings it back." : "That was the guide's last segment, so the guide was removed. Undo brings it back.");
+        return;
+      }
+      let P = g.p.map((q) => gScreen(...q)), n = Bez.nearest(P, [px, py]);
+      if (n.d > 10 * dpr) return;
+      let t = Math.min(0.98, Math.max(0.02, n.t));
+      gSnap(), g.p = Bez.split(g.p, n.seg, t), gChanged();
+    });
     cv.addEventListener("pointerup", end, { capture: !0 }), cv.addEventListener("pointercancel", end, { capture: !0 });
     $("gDraw").onclick = () => { GE.on = !GE.on, GE.on || (GE.sel = -1), renderGuideBar(), redraw(); };
     $("gUndo").onclick = () => { let u = GE.undo.pop(); u && (S.guides = JSON.parse(u), GE.sel = -1, gChanged()); };
@@ -668,7 +689,7 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
   }
   function drawGuides(x, view) {
     let dpr = window.devicePixelRatio || 1, zz = Z.z;
-    if (!GV || !(GE.on || view === "orig" || view === "plot" && $("showField").checked && !$("fieldRow").hidden)) return;
+    if (!GV || !(GE.on || S.tab === "mix" || view === "plot" && $("showField").checked && !$("fieldRow").hidden)) return;
     x.save(), x.setTransform(Z.z, 0, 0, Z.z, Z.tx, Z.ty), x.lineCap = x.lineJoin = "round";
     S.guides.forEach((g, gi) => {
       let P = g.p.map((q) => gToC(...q)), path = new Path2D();
@@ -705,7 +726,8 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
     let show = (msg) => {
       cv.hidden = !0, $("zoomBar").hidden = !0, $("empty").hidden = !1, $("empty").textContent = msg;
     };
-    $("guideBar").hidden = !img || !["orig", "plot", "mix"].includes(VIEW_FOR[tab]) || tab === "pens", GV = null;
+    $("guideBar").hidden = !img || !["mix", "plot"].includes(tab), GV = null, fieldRowSync();
+    $("guideBar").hidden && GE && GE.on && (GE.on = !1, GE.sel = -1, renderGuideBar());
     if (!img) return show("Load an image on the Image tab to start.");
     if (view !== "orig" && !result) return show("Press Generate to compute this view.");
     cv.hidden = !1, $("empty").hidden = !0;
