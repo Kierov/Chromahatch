@@ -12,14 +12,15 @@
         blurb: "The image is cut into patches along its edges; each patch turns to follow its strongest edges. The top pen in your list follows the edges exactly; every other pen keeps its offset from the top pen as set on the dial.",
         regions: !0, field: !0,
         params: [
-          { key: "size", label: "Patch size mm", type: "number", min: 1, step: 0.5, def: 6, tip: "Typical patch width before grouping. Smaller = more directions and more detail, more pen lifts." },
-          { key: "group", label: "Grouping", type: "range", min: 0, max: 60, step: 1, def: 15, unit: "°", tip: "Neighbouring patches whose directions differ by less than this are merged into one. 0 = keep every patch; higher = fewer, larger areas." },
-          { key: "compact", label: "Patch shape", type: "select", options: [[0.02, "Hug edges"], [0.05, "Balanced"], [0.12, "Regular"]], def: 0.05, tip: "How closely patch borders follow colour edges versus staying round and even." },
+          { key: "size", stage: "regions", label: "Patch size mm", type: "number", min: 1, step: 0.5, def: 6, tip: "Typical patch width before grouping. Smaller = more directions and more detail, more pen lifts." },
+          { key: "group", stage: "regions", label: "Grouping", type: "range", min: 0, max: 60, step: 1, def: 15, unit: "°", tip: "Neighbouring patches whose directions differ by less than this are merged into one. 0 = keep every patch; higher = fewer, larger areas." },
+          { key: "compact", stage: "regions", label: "Patch shape", type: "select", options: [[0.02, "Hug edges"], [0.05, "Balanced"], [0.12, "Regular"]], def: 0.05, tip: "How closely patch borders follow colour edges versus staying round and even." },
           { key: "across", label: "Lines run", type: "select", options: [[0, "Along edges"], [1, "Across edges"]], def: 0, tip: "Along: lines run parallel to the nearby edges (engraving look). Across: lines cross them." },
           { key: "snap", label: "Angle steps", type: "select", options: [[0, "Free"], [5, "5°"], [15, "15°"], [30, "30°"], [45, "45°"]], def: 0, tip: "Rounds every patch direction to this step. Coarser steps give a more graphic, woodcut-like result." },
           { key: "flat", label: "Flat areas", type: "select", options: [[0, "Follow neighbours"], [1, "Use dial angle"]], def: 0, tip: "Patches with no clear edge either take the direction of the patches around them, or the top pen's dial angle." },
           { key: "guide", label: "Drawn guides", type: "select", options: [[1, "Steer nearby patches"], [2, "Only where edges are weak"], [3, "Decide everywhere"], [0, "Ignore"]], def: 1, tip: "How the guide curves you draw on the preview turn the patches. Steer: patches near a guide follow it, fading with distance. Weak edges only: guides fill in where the image has no clear direction, strong edges win. Everywhere: every patch follows the nearest guides, edges ignored." },
-          { key: "reach", label: "Guide reach mm", type: "number", min: 1, step: 1, def: 15, tip: "How far a guide's influence reaches before it fades out." }
+          { key: "reach", label: "Guide reach mm", type: "number", min: 1, step: 1, def: 15, tip: "How far a guide's influence reaches before it fades out." },
+          { key: "fixed", hidden: !0, type: "number", def: 0 }
         ],
         fieldOpts: (P, pens, W, mw, guides, mh) => ({ sizePx: Math.max(3, P.size / W * mw), compact: +P.compact, group: +P.group, snap: +P.snap, across: !!+P.across, flat: +P.flat ? "base" : "fill", base: pens.length ? pens[0].angle : 45,
           gmode: +P.guide, reach: (+P.reach || 15) / W * mw, guides: guideSamples(guides, mw, mh) })
@@ -202,10 +203,13 @@
     function dashesAlong(lines, sample, { pen, P, sepAt, rho }) {
       let w = Math.max(0.05, pen.width), Pd = 2, minLen = Math.max(0, +P.minLen || 0), out = [];
       lines.forEach((line, li) => {
-        let R = Stream.resample(line, 0.25), runs = [], run = [], runLen = 0;
+        let R = Stream.resample(line, 0.25), runs = [], run = [], runLen = 0, ph = li * 0.618;
         let close = () => { run.length > 1 && runLen >= minLen && runs.push(run), run = [], runLen = 0; };
-        R.forEach(([x, y, , , arc]) => {
-          let sp = rho ? 1 / Math.max(1 / (3 * sepAt(x, y)), rho(x, y)) : sepAt(x, y), f = sample(x, y) * sp / w, u = ((arc / Pd + li * 0.618) % 1 + 1) % 1, on = f >= 0.98 || u < f && f > 0.02;
+        R.forEach(([x, y], k) => {
+          let sp = rho ? 1 / Math.max(1 / (3 * sepAt(x, y)), rho(x, y)) : sepAt(x, y), f = sample(x, y) * sp / w;
+          // dash period: 2 mm, stretched where a dash (f x period) would be shorter than Min dash, so dashes survive and tone holds
+          k && (ph += 0.25 / Math.max(Pd, minLen > 0 && f > 0.02 && f < 0.98 ? minLen * 1.15 / f : Pd));
+          let u = (ph % 1 + 1) % 1, on = f >= 0.98 || u < f && f > 0.02;
           if (!on) return close();
           run.length && (runLen += 0.25), run.push([x, y]);
         });
@@ -248,9 +252,9 @@
     ];
     const PRESETS = [
       { id: "parallel", name: "Parallel hatch", dir: "dial", layout: "rows", mark: "dashes" },
-      { id: "edgepatch", name: "Edge patches", dir: "patches", layout: "rows", mark: "dashes" },
+      { id: "edgepatch", name: "Edge patches", dir: "patches", layout: "rows", mark: "dashes", set: { patches: { fixed: 0 } } },
       { id: "squiggle", name: "Squiggle", dir: "dial", layout: "rows", mark: "waves" },
-      { id: "edgesquiggle", name: "Edge squiggle", dir: "patches", layout: "rows", mark: "waves" },
+      { id: "edgesquiggle", name: "Edge squiggle", dir: "patches", layout: "rows", mark: "waves", set: { patches: { fixed: 0 } } },
       { id: "flowlines", name: "Flow lines", dir: "flow", layout: "stream", mark: "dashes" },
       { id: "flowsquiggle", name: "Flow squiggle", dir: "flow", layout: "stream", mark: "waves" },
       { id: "tsp", name: "TSP art", dir: "dial", layout: "tour", mark: "dashes", set: { tour: { place: 0, follow: 1 } } },
@@ -301,7 +305,7 @@
       return D;
     }
     // ctx: { sample, W, H, pen, index, pens, style, field, dist }
-    function generate({ sample, W, H, pen, index, pens, style, field, dist }) {
+    function generate({ sample, W, H, pen, index, pens, style, field, dist, tick = () => {} }) {
       let { dir, layout, mark } = resolve(style), P = style.params[mark.id];
       if (dir.layouts && !dir.layouts.includes(layout.id)) layout = byId(LAYOUTS, dir.layouts[0]);
       let dirAt = () => 0;
@@ -318,9 +322,9 @@
           let F = field, sx = F.w / W, sy = F.h / H;
           dirAt = (x, y) => F.angles[F.labels[Math.min(F.h - 1, Math.max(0, y * sy | 0)) * F.w + Math.min(F.w - 1, Math.max(0, x * sx | 0))]] * Math.PI / 180 + off;
         } else { let a = pen.angle * Math.PI / 180; dirAt = () => a; }
-        if (layout.id === "tour") return Tour.draw({ sample, W, H, pen, index, P: style.params.tour, dirAt });
+        if (layout.id === "tour") return Tour.draw({ sample, W, H, pen, index, P: style.params.tour, dirAt, tick });
         let LP = style.params[layout.id], [sepAt, sepMax, sepMin] = mark.sepFor(sample, pen, LP, P);
-        let lines = Stream.trace(dirAt, sepAt, { W, H, sepMax, sepMin, step: 0.3, minLen: Math.max(0.5, +LP.minLine || 3), test: +LP.stop || 0.5 });
+        let lines = Stream.trace(dirAt, sepAt, { W, H, sepMax, sepMin, step: 0.3, minLen: Math.max(0.5, +LP.minLine || 3), test: +LP.stop || 0.5, tick });
         // tone from the spacing the lines actually got (they bunch where they end and leave gaps where no new line fits)
         let rho = Stream.density(lines, W, H, Math.max(0.25, sepMin), Math.max(1, sepMax * 1.2));
         return mark.along(lines, sample, { pen, index, P, W, H, sepAt, rho });
@@ -339,7 +343,9 @@
         let ba = Math.floor(F.cy[a] / band), bb2 = Math.floor(F.cy[b] / band);
         return ba !== bb2 ? ba - bb2 : (ba % 2 ? F.cx[b] - F.cx[a] : F.cx[a] - F.cx[b]);
       });
-      for (let g of order) {
+      for (let oi = 0; oi < order.length; oi++) {
+        let g = order[oi];
+        oi % 16 || tick(oi / order.length);
         let masked = (x, y) => F.labels[px(x, y)] === g ? sample(x, y) : 0;
         let x0 = bb[g * 4] / sx, y0 = bb[g * 4 + 1] / sy, x1 = bb[g * 4 + 2] / sx, y1 = bb[g * 4 + 3] / sy;
         for (let q of mark.rows(masked, [x0, y0, x1 - x0, y1 - y0], F.angles[g] + off, { pen, index, P, global: !0, edgeDist, raw: sample, inside: (x, y) => F.labels[px(x, y)] === g })) segs.push(q);

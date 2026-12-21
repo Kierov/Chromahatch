@@ -52,7 +52,7 @@
       }
       return out;
     }
-    function solve(xy, dir, k, budget) {
+    function solve(xy, dir, k, budget, tick = () => {}) {
       let n = xy.length / 2;
       if (n < 2) return n ? [0] : [];
       let X = new Float64Array(n), Y = new Float64Array(n), U = new Float64Array(n), V = new Float64Array(n);
@@ -103,6 +103,7 @@
           ring(cur, r, (j) => { let c = cost(cur, j); c < bc && (bc = c, best = j); });
         }
         remove(best), T[t] = best, cur = best;
+        t % 4096 || tick(0.2 + 0.3 * t / n);
       }
       // restore cells for neighbour lists
       fill = head.slice(1, gw * gh + 1);
@@ -116,6 +117,7 @@
         }
         cand.sort((a, b) => a[0] - b[0]);
         for (let q = 0; q < Math.min(K, cand.length); q++) NB[i * K + q] = cand[q][1];
+        i % 4096 || tick(0.5 + 0.1 * i / n);
       }
       // 2-opt on the closed cycle with don't-look bits
       let pos = new Int32Array(n);
@@ -132,7 +134,7 @@
       let queue = Array.from(T), inQ = new Uint8Array(n).fill(1), t0 = Date.now(), it = 0;
       const push = (i) => { inQ[i] || (inQ[i] = 1, queue.push(i)); };
       for (let qi = 0; qi < queue.length; qi++) {
-        if ((++it & 255) === 0 && Date.now() - t0 > budget) break;
+        if ((++it & 255) === 0) { let el = Date.now() - t0; if (el > budget) break; (it & 4095) || tick(0.6 + 0.4 * Math.max(Math.min(1, qi / queue.length), el / budget)); }
         let a = queue[qi];
         inQ[a] = 0;
         let improved = !1;
@@ -164,7 +166,7 @@
       return order.map((i) => [X[i], Y[i]]);
     }
     // P: tour layout params. Ink model: a tour through dots spaced d lays about one hop (≈ d) per dot, so coverage c ≈ K·w/d.
-    function draw({ sample, W, H, pen, index, P, dirAt }) {
+    function draw({ sample, W, H, pen, index, P, dirAt, tick = () => {} }) {
       let w = Math.max(0.05, pen.width), rows = +P.place === 1, K = kOf(rows ? KR : KS, Math.max(1, +P.follow || 1)), dMin = K * w, dCap = Math.max(dMin * 1.5, +P.maxsep || 6), cCap = K * w / dCap, rand = rng(9301 + index * 7919);
       let rad = (x, y) => { let c = sample(Math.min(W - 1e-3, x), Math.min(H - 1e-3, y)); return c < 0.005 ? 0 : Math.min(dCap, Math.max(dMin, K * w / c)); };
       let keep = (x, y, u) => { let c = sample(Math.min(W - 1e-3, x), Math.min(H - 1e-3, y)); return c >= cCap || u < (c / cCap) * (c / cCap); };
@@ -173,7 +175,8 @@
         let lines = Stream.trace(dirAt, (x, y) => rad(x, y) || dCap, { W, H, sepMax: dCap, sepMin: dMin, step: 0.3, minLen: 0.5, test: 0.5 });
         xy = onLines(lines, rad, keep, rand);
       } else xy = stipple(rad, keep, W, H, dMin, rand);
-      let pts = solve(xy, dirAt, Math.max(1, +P.follow || 1), 2500), segs = [], hop = +P.hop || 0;
+      tick(0.2);
+      let pts = solve(xy, dirAt, Math.max(1, +P.follow || 1), 2500, tick), segs = [], hop = +P.hop || 0;
       for (let i = 1; i < pts.length; i++) {
         let [ax, ay] = pts[i - 1], [bx, by] = pts[i];
         hop > 0 && Math.hypot(bx - ax, by - ay) > hop || segs.push([ax, ay, bx, by]);

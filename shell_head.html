@@ -58,7 +58,7 @@ label{font-size:12.5px;color:var(--mute);display:grid;gap:3px}
   <div class="brand">
     <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect x="1" y="1" width="32" height="32" rx="8" fill="none" stroke="currentColor" stroke-opacity=".25"/>
       <g stroke-width="2.2" stroke-linecap="round"><path d="M7 25 25 7M7 19 19 7M13 27 27 13" stroke="#13a9d6"/><path d="M7 9 25 27M7 15 19 27M13 7 27 21" stroke="#e2207e" stroke-opacity=".85"/><path d="M6 17H28M6 12H28M6 22H28" stroke="#f2c500" stroke-opacity=".9"/></g></svg>
-    <h1>Chromahatch <small id="ver" title="v28 — guides: double-click the curve to add a point, a point to remove it (in drawing mode). v27 — TSP styles (one continuous line: TSP art, TSP edge flow, TSP flow rows); pens can be switched off without removing them; Skip unseen ink option on Colour mix; guide bar only on Colour mix and Hatch, with the patches toggle in it. v26 — back to v23 (Text tab removed); interface fonts built into the page (no Google). v23 — Export / Import pens (pens, calibration and substrate as a shareable file). v22 — Streamlines layout, Edge flow direction, crossing (purple) guides, Along/Across flips guides too. v21 — hand-drawn guides. v20 — floating Generate. v19 — Edge squiggle seams fixed." style="font-size:12px;font-weight:600;color:var(--mute);vertical-align:middle">v28</small></h1>
+    <h1>Chromahatch <small id="ver" title="v32 — 2-opt path order (less pen-up travel); Plot progress slider with resume from any point; refill pauses by metres of line per pen. v31 — fix: along streamlines, dashes shorter than Min dash no longer vanish (white holes in dark areas); the dash pattern stretches instead. v30 — Hatch stages fold open one at a time, each showing its current choice. v29 — Hatch rebuilt as four stages: Regions, Direction, Fill, Line style (same drawings as v28); new: fixed angle inside edge patches; second progress bar for the current stage. v28 — guides: double-click the curve to add a point, a point to remove it (in drawing mode). v27 — TSP styles (one continuous line: TSP art, TSP edge flow, TSP flow rows); pens can be switched off without removing them; Skip unseen ink option on Colour mix; guide bar only on Colour mix and Hatch, with the patches toggle in it. v26 — back to v23 (Text tab removed); interface fonts built into the page (no Google). v23 — Export / Import pens (pens, calibration and substrate as a shareable file). v22 — Streamlines layout, Edge flow direction, crossing (purple) guides, Along/Across flips guides too. v21 — hand-drawn guides. v20 — floating Generate. v19 — Edge squiggle seams fixed." style="font-size:12px;font-weight:600;color:var(--mute);vertical-align:middle">v32</small></h1>
   </div>
   <div class="proj">
     <select id="projSel" aria-label="Saved projects"><option value="">Unsaved project</option></select>
@@ -70,7 +70,7 @@ label{font-size:12.5px;color:var(--mute);display:grid;gap:3px}
     <input type="file" id="projFile" accept=".json,application/json" hidden>
   </div>
   <div class="run" id="runBox">
-    <div class="prog" aria-hidden="true"><i id="progBar"></i></div>
+    <div class="progs" title="Top: whole run. Bottom: current stage"><div class="prog" aria-hidden="true"><i id="progBar"></i></div><div class="prog prog2" aria-hidden="true"><i id="stageBar"></i></div></div>
     <button class="pri" id="go">Generate</button>
   </div>
 </header>
@@ -163,7 +163,9 @@ details>summary{cursor:pointer;font-weight:600;font-family:"Space Grotesk",Inter
   .slot{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}.slot>label{font-weight:600}.slot .note{margin:4px 0 6px}
 .run.fl{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 10px;box-shadow:0 6px 24px #0003}
   .run.fl #go{min-width:160px}
-.gbar{position:absolute;left:10px;top:10px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 2px 10px #0002;z-index:5;max-width:calc(100% - 20px)}.gbar[hidden]{display:none}.gbar button{min-height:36px;padding:0 10px}.gbar button[aria-pressed=true]{background:#ff2e7e;color:#fff;border-color:#ff2e7e}.gbar span{font-size:12px;color:var(--mute);padding:0 6px}.gbar .gfield{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--ink);padding:0 8px;border-left:1px solid var(--line);min-height:36px}.gbar .gfield[hidden]{display:none}.gbar .gfield input{min-height:auto;margin:0}
+.gbar{position:absolute;left:10px;top:10px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 2px 10px #0002;z-index:5;max-width:calc(100% - 20px)}.gbar[hidden]{display:none}.gbar button{min-height:36px;padding:0 10px}.gbar button[aria-pressed=true]{background:#ff2e7e;color:#fff;border-color:#ff2e7e}#hatchStages{display:grid;gap:8px}.hstage{gap:0;padding:0}.sthead{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;cursor:pointer;border-radius:12px;min-height:48px}.sthead:hover{background:#0000000a}.sthead:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}.sthead b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--ink);color:#fff;font-size:12px;flex:none}.sthead .stt{font-size:16px;font-weight:600;flex:none}.sthead .sum{flex:1;text-align:right;color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sthead .sum.chg{color:#b25b00}.sthead i{font-style:normal;transition:transform .15s;flex:none}.sthead[aria-expanded=true] i{transform:rotate(180deg)}.stbody{display:grid;gap:12px;padding:0 14px 14px}.stbody[hidden]{display:none}.hstage h2{display:flex;align-items:center;gap:8px}.hstage h2 b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--ink);color:#fff;font-size:12px}.hstage h3{font-size:14px;margin:14px 0 6px;padding-top:12px;border-top:1px solid var(--line)}.hstage .chg{color:#b25b00;font-size:12px;margin:6px 0 0}.hstage select option:disabled{color:#aaa}
+.progs{display:grid;gap:3px}.prog2{height:3px}.prog2 i{background:var(--ink);opacity:.5}
+.gbar span{font-size:12px;color:var(--mute);padding:0 6px}.gbar .gfield{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--ink);padding:0 8px;border-left:1px solid var(--line);min-height:36px}.gbar .gfield[hidden]{display:none}.gbar .gfield input{min-height:auto;margin:0}
   #cv.gdraw{cursor:crosshair}
   .gbar .gt-f{border-color:#ff2e7e;color:#c21a63}.gbar .gt-x{border-color:#8b3dff;color:#6a2bd1}
   .rng{display:flex;flex-direction:column;gap:2px}.rng span{display:flex;justify-content:space-between;gap:6px}.rng output{color:var(--mute);font-variant-numeric:tabular-nums}
@@ -199,11 +201,14 @@ details>summary{cursor:pointer;font-weight:600;font-family:"Space Grotesk",Inter
   <div class="grp" data-g="plot" hidden>
     <div class="card">
       <h2>Hatch style</h2>
-      <label title="Ready-made combinations. Change any of the three parts below to make your own.">Style<select id="styleSel"></select></label>
-      <div id="slots"></div>
+      <label title="Ready-made combinations. They fill the four stages below; change any stage to make your own.">Built-in style<select id="styleSel"></select></label>
+      <p class="note">A hatch is built in four stages, top to bottom: where the regions are, which way lines run, how the space is filled, and what each line looks like.</p>
     </div>
-    <div class="card" id="dialCard">
-      <h2>Angles</h2>
+    <div id="hatchStages">
+    <div class="card hstage"><button type="button" class="sthead" data-s="regions" aria-expanded="false"><b>1</b><span class="stt">Regions</span><span class="sum" id="sum_regions"></span><i aria-hidden="true">▾</i></button><div class="stbody" data-b="regions" hidden><div id="stRegions"></div></div></div>
+    <div class="card hstage"><button type="button" class="sthead" data-s="direction" aria-expanded="false"><b>2</b><span class="stt">Direction</span><span class="sum" id="sum_direction"></span><i aria-hidden="true">▾</i></button><div class="stbody" data-b="direction" hidden><div id="stDir"></div>
+      <div id="dialCard">
+      <h3>Pen angles</h3>
       <div class="dialwrap">
         <canvas id="dial" aria-label="Pen angle dial"></canvas>
         <div id="dialHint"></div>
@@ -212,7 +217,11 @@ details>summary{cursor:pointer;font-weight:600;font-family:"Space Grotesk",Inter
         <div class="row" style="justify-content:center"><button id="angHueG" title="Pens with similar hues get neighbouring angles">Group similar hues</button><button id="angLightG" title="Pens with similar lightness get neighbouring angles">Group similar lightness</button></div>
       </div>
       <p class="note">Drag a coloured handle to turn one pen (Shift snaps to 15°). Drag anywhere else to turn all pens: moving outward from where you grabbed pulls them together toward the pointer, moving inward evens out their spacing.</p>
-      <p class="note">Spread keeps look-alike pens from hatching at near-identical angles; group does the opposite, so related colours share a direction and read as one family. Both then turn the set so the most visible pen sits at 45°, where the eye notices line structure least (the rule printers use for their darkest ink).</p>
+      </div>
+      </div>
+    </div>
+    <div class="card hstage"><button type="button" class="sthead" data-s="fill" aria-expanded="false"><b>3</b><span class="stt">Fill</span><span class="sum" id="sum_fill"></span><i aria-hidden="true">▾</i></button><div class="stbody" data-b="fill" hidden><div id="stFill"></div></div></div>
+    <div class="card hstage"><button type="button" class="sthead" data-s="line" aria-expanded="false"><b>4</b><span class="stt">Line style</span><span class="sum" id="sum_line"></span><i aria-hidden="true">▾</i></button><div class="stbody" data-b="line" hidden><div id="stLine"></div></div></div>
     </div>
   </div>
 
@@ -248,7 +257,7 @@ details>summary{cursor:pointer;font-weight:600;font-family:"Space Grotesk",Inter
         <p class="note" style="margin:6px 0">Fewer pen lifts and less travel. Lines may be drawn in either direction; where the next line starts close by, the pen stays down and draws the short connecting stroke instead of lifting.</p>
         <label style="display:flex;gap:6px;align-items:center;margin-bottom:8px"><input type="checkbox" id="p_on" style="min-height:auto">Optimise paths</label>
         <div class="g2" id="pOpts">
-          <label title="Nearest first: after each line, go to the closest line left. Keep style order: the order the hatch style made, only flipping lines and joining.">Order<select id="p_order"><option value="1">Nearest first</option><option value="0">Keep style order</option></select></label>
+          <label title="Nearest first: after each line, go to the closest line left. Keep style order: the order the hatch style made, only flipping lines and joining.">Order<select id="p_order" title="2-opt then reverses runs of lines wherever that shortens pen-up travel (typically 10–20% less travel)."><option value="2">Nearest first + 2-opt</option><option value="1">Nearest first</option><option value="0">Keep style order</option></select></label>
           <label title="Gaps up to this size are always drawn through. At or below about half a pen width they are invisible.">Merge gaps up to mm<input type="number" id="p_merge" min="0" max="2" step="0.05"></label>
           <label title="Gaps up to this length are drawn with the pen down if the condition on the right is met. 0 = never.">Pen-down connect up to mm<input type="number" id="p_join" min="0" max="20" step="0.5"></label>
           <label title="A connector is drawn only if the pen's target ink coverage is at least this much all along it, so it lands where the pen inks anyway. 0 = connect anywhere (may leave visible marks).">Connect only over ink ≥ %<input type="number" id="p_ink" min="0" max="100" step="1"></label>
@@ -273,11 +282,16 @@ details>summary{cursor:pointer;font-weight:600;font-family:"Space Grotesk",Inter
       <h2>Output</h2>
       <p class="note" id="noResult">Press Generate to create the plot.</p>
       <div id="resBody" hidden>
-        <table><thead><tr><th>Plot</th><th>Pen</th><th class="n">Lifts</th><th class="n">Ink m</th><th class="n">Time</th></tr></thead><tbody id="statBody"></tbody></table>
+        <table><thead><tr><th>Plot</th><th>Pen</th><th class="n">Lifts</th><th class="n">Ink m</th><th class="n">Time</th><th class="n" title="Metres of line one refill or pen draws. The G-code pauses (pen up, M0) before it runs out, at a gap between strokes where possible. Empty = no pauses.">Refill m</th></tr></thead><tbody id="statBody"></tbody></table>
         <div class="row" style="margin-top:8px;align-items:center"><label style="display:flex;gap:6px;align-items:center">Suggest skipping pens under<input type="number" id="cullPct" min="0" max="50" step="0.5" style="width:70px">% of the ink</label><button id="cullApply" title="Untick every pen marked as sparse">Skip suggested</button><button id="cullAll" title="Tick every pen that has lines">Plot all</button></div>
         <p class="note" id="cullNote"></p>
         <div class="row" style="margin-top:10px"><button class="pri" id="dlZip">Download all (zip)</button><button id="dlSvg">SVG</button></div>
         <div class="row" style="margin-top:6px"><select id="copySel" aria-label="Pen to copy G-code for"></select><button id="copyG">Copy G-code</button></div>
+        <h3 style="margin:16px 0 4px">Plot progress</h3>
+        <p class="note">Drag to replay the plot in time, all ticked pens in plotting order. Done = full colour, still to draw = faint. If a plot stopped, set the slider where it stopped and download the rest.</p>
+        <input type="range" id="resT" min="0" max="1000" step="1" value="0" aria-label="Plot progress" style="width:100%">
+        <p class="note" id="resInfo" style="margin:2px 0 6px"></p>
+        <div class="row"><button id="resDl" title="G-code for the current pen, starting at the slider position (pen up, travel there, pen down, continue)">Download rest of this pen</button><button id="resBack" title="Move the slider back to the start of the current stroke, so the resumed line overlaps what was already drawn">Back to stroke start</button></div>
         <p class="note" style="margin-top:6px">The zip has the SVG, one .gcode file per ticked pen in plot order, and the project settings. Unticked pens are left out of every export and hidden in the preview. Registration marks move to the first ticked pen.</p>
       </div>
     </div>

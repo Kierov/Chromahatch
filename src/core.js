@@ -222,10 +222,16 @@
     function gcode(segs, o) {
       let X = (x) => fmt(o.offX + x, 2), Y = (y) => fmt(o.offY + (o.H - y), 2), L = [];
       L.push("; " + o.title), L.push(`; segments: ${segs.length}`), L.push(o.header.trim());
-      let px = null, py = null;
-      for (let [a, b, c, d] of segs)
-        px !== null && Math.hypot(a - px, b - py) < 0.05 || (px !== null && L.push(o.up.trim()), L.push(`G0 X${X(a)} Y${Y(b)}`), L.push(o.down.trim())), L.push(`G1 X${X(c)} Y${Y(d)} F${o.feed}`), px = c, py = d;
-      return px !== null && L.push(o.up.trim()), L.push(o.footer.trim()), L.filter((s) => s !== "").join(`
+      let px = null, py = null, every = (+o.pauseEvery || 0) * 1e3, acc = 0, nP = 0, up = !0;
+      for (let [a, b, c, d] of segs) {
+        let gap = px === null || Math.hypot(a - px, b - py) >= 0.05;
+        // refill pauses: at a gap between strokes once 97% of a refill is used, or mid-stroke when it is all used
+        if (every > 0 && (gap && acc >= every * 0.97 || acc >= every)) {
+          up || L.push(o.up.trim()), nP++, L.push(`; ---- refill pause ${nP}: ${(acc / 1e3).toFixed(1)} m drawn since the last one. Swap the refill, then resume (cycle start).`), L.push(o.pauseCmd || "M0"), acc = 0, up = !0, gap = !0;
+        }
+        gap && (up || L.push(o.up.trim()), L.push(`G0 X${X(a)} Y${Y(b)}`), L.push(o.down.trim()), up = !1), L.push(`G1 X${X(c)} Y${Y(d)} F${o.feed}`), px = c, py = d, acc += Math.hypot(c - a, d - b);
+      }
+      return px !== null && !up && L.push(o.up.trim()), L.push(o.footer.trim()), L.filter((s) => s !== "").join(`
 `) + `
 `;
     }

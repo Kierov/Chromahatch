@@ -45,7 +45,7 @@
       function unput(id) {
         for (let k of new Set(added)) { let c = grid.get(k), d = []; for (let q = 0; q < c.length; q += 4) c[q + 2] !== id && d.push(c[q], c[q + 1], c[q + 2], c[q + 3]); grid.set(k, d); }
       }
-      let queue = [], qi = 0;
+      let queue = [], qi = 0, covered = 0, nTick = 0, scanJ = 0, syN = 1;
       function tryLine(sx, sy) {
         if (!inside(sx, sy)) return;
         let sp = sepAt(sx, sy);
@@ -54,7 +54,8 @@
         added = [], put(sx, sy, id, 0);
         let f = half(sx, sy, dx, dy, id, 1), b = half(sx, sy, dx, dy, id, -1), line = [...b.reverse(), [sx, sy], ...f];
         if ((line.length - 1) * h < o.minLen) { unput(id); return; }
-        lines.push(line);
+        lines.push(line), covered += (line.length - 1) * h * sp;
+        if (o.tick && ++nTick % 64 === 0) o.tick(Math.min(0.97, Math.max(scanJ / (syN + 1), covered / (o.W * o.H))));
         // seeds one separation to each side, every half separation along the line
         let every = Math.max(1, Math.round(sp / 2 / h));
         for (let i = 0; i < line.length; i += every) {
@@ -63,8 +64,10 @@
         }
       }
       // grow from neighbours first (keeps lines evenly spaced and nearby in plotting order); scan the page for missed areas
-      let scan = Math.max(0.5, o.sepMax / 2), sxN = Math.ceil(W / scan), syN = Math.ceil(H / scan);
+      let scan = Math.max(0.5, o.sepMax / 2), sxN = Math.ceil(W / scan);
+      syN = Math.ceil(H / scan);
       for (let j = 0; j <= syN; j++) for (let ii = 0; ii <= sxN; ii++) {
+        scanJ = j;
         let i = j % 2 ? sxN - ii : ii;
         tryLine(Math.min(W, (i + 0.5) * scan), Math.min(H, (j + 0.5) * scan));
         for (; qi < queue.length;) { let [x, y] = queue[qi++]; tryLine(x, y); }
