@@ -30,8 +30,17 @@
         mix(sub, pens, cov, tmp), oklab(tmp[0], tmp[1], tmp[2], lab);
         let d0 = lab[0] - T[0], d1 = lab[1] - T[1], d2 = lab[2] - T[2], s = 0;
         for (let i = 0; i < n; i++) s += cov[i];
-        return d0 * d0 * opt.wL + d1 * d1 + d2 * d2 + lam * s;
+        let e = d0 * d0 * opt.wL + d1 * d1 + d2 * d2 + lam * s;
+        if (kS > 0) {
+          // Stripe reduction (after Shaked et al.'s minimum-brightness-variation idea): ink and bare paper far from the target's lightness show as stripes
+          let v = 0, bare = 1;
+          for (let i = 0; i < n; i++) { let k = cov[i]; if (k > 0) { let dl = Lp[i] - T[0]; v += k * dl * dl, bare *= 1 - k; } }
+          e += kS * (v + bare * (Ls - T[0]) * (Ls - T[0]));
+        }
+        return e;
       }, G = 0.6180339887;
+      // lightness of each pen's stroke on the substrate, and of the bare substrate
+      let kS = Math.max(0, +opt.stripe || 0) * 1e-2, o3 = [0, 0, 0], Lp = pens.map((p) => { let o = p.opacity; return oklab(o * p.lin[0] + (1 - o) * p.lin[0] * sub[0], o * p.lin[1] + (1 - o) * p.lin[1] * sub[1], o * p.lin[2] + (1 - o) * p.lin[2] * sub[2], o3)[0]; }), Ls = oklab(sub[0], sub[1], sub[2], o3)[0];
       let lock = new Uint8Array(n);
       function descend(cov) {
         for (let sweep = 0; sweep < 4; sweep++)

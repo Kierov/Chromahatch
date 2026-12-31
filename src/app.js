@@ -29,7 +29,9 @@
     { key: "wL", label: "Lightness weight", min: 0.5, max: 4, step: 0.1, def: 1.5, tip: "Above 1 favours getting light and dark right over getting hue right." },
     { key: "res", label: "Map cell mm", min: 0.25, max: 3, step: 0.05, def: 0.5, tip: "Size of one colour sample on paper. Smaller = more detail, slower." },
     { key: "smooth", label: "Smoothing", min: 0, max: 6, step: 1, def: 1, tip: "Blurs each pen's density map by this many cells so density changes gradually." },
-    { key: "vis", label: "Skip unseen ink ΔE", min: 0, max: 10, step: 0.5, def: 0, tip: "Leaves a pen out wherever its ink would change the colour by less than this (Oklab ΔE × 100; about 2 is just noticeable), and lets the other pens make up the difference. Example: light pens under near-black. 0 = off. Try 2–4." }
+    { key: "vis", label: "Skip unseen ink ΔE", min: 0, max: 10, step: 0.5, def: 0, tip: "Leaves a pen out wherever its ink would change the colour by less than this (Oklab ΔE × 100; about 2 is just noticeable), and lets the other pens make up the difference. Example: light pens under near-black. 0 = off. Try 2–4." },
+    { key: "stripe", label: "Stripe reduction", min: 0, max: 10, step: 0.5, def: 4, tip: "Prefers pens close in lightness to the colour they make, so a mid green comes from greens rather than black stripes plus a bright green. 0 = off (pure colour match). Higher = calmer hatching, colours may drift a little." },
+    { key: "view", label: "Viewing distance cm", min: 10, max: 500, step: 5, def: 60, tip: "Used for the match score shown after Generate: how alike the plot and the picture look from this far away (lines blur together with distance)." }
   ], OUT = ["width", "offX", "offY", "reg", "regEvery", "regSize", "regGap", "bar", "barSize"], GK = ["feed", "travel", "header", "down", "up", "footer"], DEF = {
     v: 2,
     sub: "#ffffff",
@@ -343,11 +345,12 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
   ], DIRECTIONS = [
     { id: "fixed", name: "Fixed angle per pen", blurb: "Every pen hatches at its own angle from the dial below, the same across the whole image." },
     { id: "edges", name: "Follow edges, per region", blurb: "Each patch turns to follow its strongest edges. The top pen follows them exactly; every other pen keeps its dial offset from the top pen." },
-    { id: "flow", name: "Smooth edge flow", blurb: "A smooth direction at every point, following the edges and your drawn guides; lines bend continuously. Every pen keeps its dial offset from the top pen." }
+    { id: "flow", name: "Smooth edge flow", blurb: "A smooth direction at every point, following the edges and your drawn guides; lines bend continuously. Every pen keeps its dial offset from the top pen." },
+    { id: "spiral", name: "Spiral / concentric", blurb: "Rings or one spiral around a centre point: circle, square, hexagon, octagon or a superformula shape. With Parallel rows and Intaglio the rings are exact; with Streamlines and One-line tour lines follow the ring direction, each pen keeping its dial offset." }
   ];
   var stageOf = () => {
     let d = S.style.dir, fx = +(S.style.params.patches || {}).fixed;
-    return { regions: d === "patches" ? +(S.style.params.patches || {}).src === 1 ? "net" : "patches" : "none", direction: d === "flow" ? "flow" : d === "patches" && !fx ? "edges" : "fixed" };
+    return { regions: d === "patches" ? +(S.style.params.patches || {}).src === 1 ? "net" : "patches" : "none", direction: d === "flow" ? "flow" : d === "spiral" ? "spiral" : d === "patches" && !fx ? "edges" : "fixed" };
   };
   var stageNote = "";
   // Pick style.dir from a Regions + Direction pair; adjusts the other stage when the pair can't work together and says so.
@@ -358,8 +361,10 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
     if (changed === "regions" && regions !== "none" && direction === "flow") direction = "edges", stageNote = "Direction changed to Follow edges: smooth edge flow doesn't work inside regions yet.";
     if (changed === "direction" && direction === "edges" && regions === "none") regions = "patches", stageNote = "Regions changed to Edge patches: following edges per region needs regions.";
     if (changed === "direction" && direction === "flow" && regions !== "none") regions = "none", stageNote = "Regions changed to None: smooth edge flow doesn't work inside regions yet.";
+    if (changed === "regions" && regions !== "none" && direction === "spiral") direction = "fixed", stageNote = "Direction changed to Fixed angle: spiral / concentric doesn't work inside regions yet.";
+    if (changed === "direction" && direction === "spiral" && regions !== "none") regions = "none", stageNote = "Regions changed to None: spiral / concentric doesn't work inside regions yet.";
     if (regions !== "none") S.style.dir = "patches", P.fixed = direction === "fixed" ? 1 : 0, P.src = regions === "net" ? 1 : 0;
-    else S.style.dir = direction === "flow" ? "flow" : "dial";
+    else S.style.dir = direction === "flow" ? "flow" : direction === "spiral" ? "spiral" : "dial";
   }
   function paramHTML(c, P, regions, C, filter = () => !0) {
     return c.params.filter((p) => !p.hidden && filter(p) && (!p.regions || regions) && (!p.layouts || p.layouts.includes(C.layout.id)) && (!p.marks || p.marks.includes(C.mark.id))).map((p) => {
@@ -382,10 +387,10 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
       (st.regions === "patches" ? `<div class="g2">${paramHTML(Compose.DIRS[1], PP, regions, C, (p) => p.stage === "regions")}</div>` : "") +
       (st.regions === "net" ? `<h3>Mosaic</h3><div class="g2"><label title="Shape of the cells">Shape<select data-no="shape">${[["squares", "Squares"], ["hexagons", "Hexagons"], ["triangles", "Triangles"], ["bricks", "Bricks"]].map(([v, l]) => nOpt("shape", l, v)).join("")}</select></label><label title="Cell width">Cell size mm<input type="number" data-no="size" min="3" step="1" value="${NO.size}"></label><label class="rng" title="How far points wander from the regular grid"><span>Irregular<output>${Math.round(NO.jitter * 100)}%</output></span><input type="range" data-no="jitter" min="0" max="1" step="0.05" value="${NO.jitter}"></label><label class="rng" title="How much each line bends"><span>Bend<output>${Math.round(NO.bend * 100)}%</output></span><input type="range" data-no="bend" min="0" max="1" step="0.05" value="${NO.bend}"></label></div><div class="row"><button type="button" id="nMosaic" title="Replace the region lines with a new mosaic (Undo brings the old ones back). Each press gives a new random variation.">Make mosaic</button></div>
         <h3>Between regions</h3><div class="g2"><label title="Empty paper left along every region line, in mm (0 = regions touch)">Gap mm<input type="number" data-no="gap" min="0" step="0.5" value="${NO.gap}"></label><label title="Draw the region lines themselves with one pen">Outline pen<select data-no="outPen"><option value="-1">None</option>${S.pens.map((p, i) => nOpt("outPen", `${i + 1}. ${p.name}`, i)).join("")}</select></label><label title="How many times each outline is drawn (back and forth)">Outline passes<input type="number" data-no="passes" min="1" max="6" step="1" value="${NO.passes}"></label></div><p class="note">${S.net.edges.length ? `${S.net.edges.length} lines, ${S.net.pts.length} points.` : "No region lines yet: make a mosaic or draw lines with Edit regions."}</p>` : "") + note(stageNote.startsWith("Regions") ? stageNote : "");
-    $("stDir").innerHTML = selHTML("direction", DIRECTIONS, st.direction, (x) => x.id === "edges" && st.regions === "none" ? "needs regions (stage 1)" : x.id === "flow" && st.regions !== "none" ? "not inside regions yet" : x.id === "flow" && C.layout.id === "rows" ? "needs Streamlines or One-line tour (stage 2)" : "") + `<p class="note">${esc(D.blurb)}</p>` +
+    $("stDir").innerHTML = selHTML("direction", DIRECTIONS, st.direction, (x) => x.id === "edges" && st.regions === "none" ? "needs regions (stage 1)" : (x.id === "flow" || x.id === "spiral") && st.regions !== "none" ? "not inside regions yet" : x.id === "flow" && C.layout.id === "rows" ? "needs Streamlines, One-line tour or Intaglio (stage 2)" : "") + `<p class="note">${esc(D.blurb)}</p>` +
       (st.direction === "fixed" ? "" : `<div class="g2">${paramHTML(C.dir, PD, regions, C, (p) => p.stage !== "regions")}</div>`) + note(stageNote.startsWith("Direction") ? stageNote : "");
     $("stFill").innerHTML = selHTML("fill", Compose.LAYOUTS, C.layout.id) + `<p class="note">${esc(C.layout.blurb || (C.layout.id === "rows" ? "Straight parallel rows at the stage 3 direction, spaced so each pen lays the ink its colour needs." : ""))}</p><div class="g2">${paramHTML(C.layout, S.style.params[C.layout.id], regions, C)}</div>`;
-    $("stLine").innerHTML = C.layout.ownMark ? `<select disabled aria-label="line style"><option>Not used</option></select><p class="note">One-line tour draws one plain continuous line per pen, so there is no line style to choose.</p>` :
+    $("stLine").innerHTML = C.layout.ownMark ? `<select disabled aria-label="line style"><option>Not used</option></select><p class="note">${C.layout.id === "tour" ? "One-line tour draws one plain continuous line per pen" : "Intaglio builds its lines from plain strokes"}, so there is no line style to choose.</p>` :
       selHTML("line", Compose.MARKS, C.mark.id) + `<p class="note">${esc(C.mark.blurb || "")}</p><div class="g2">${paramHTML(C.mark, S.style.params[C.mark.id], regions, C)}</div>`;
     let sums = { regions: R.name, direction: D.name, fill: C.layout.name, line: C.layout.ownMark ? "Not used" : C.mark.name }, changed = stageNote.startsWith("Regions") ? "regions" : stageNote.startsWith("Direction") ? "direction" : "";
     for (let k in sums) { let e = $("sum_" + k); e.textContent = sums[k] + (k === changed ? " \u00b7 changed" : ""), e.classList.toggle("chg", k === changed), e.title = k === changed ? stageNote : ""; }
@@ -539,7 +544,7 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
     else if (k === "direction") setStages(st.regions, v, k);
     else if (k === "fill") {
       stageNote = "";
-      if (st.direction === "flow" && !(Compose.DIRS.find((x) => x.id === "flow").layouts || []).includes(v)) { let d = st.regions === "none" ? "fixed" : "edges"; setStages(st.regions, d, "fill"), stageNote = `Direction changed to ${DIRECTIONS.find((x) => x.id === d).name}: smooth edge flow needs Streamlines or One-line tour.`; }
+      if (st.direction === "flow" && !(Compose.DIRS.find((x) => x.id === "flow").layouts || []).includes(v)) { let d = st.regions === "none" ? "fixed" : "edges"; setStages(st.regions, d, "fill"), stageNote = `Direction changed to ${DIRECTIONS.find((x) => x.id === d).name}: smooth edge flow needs Streamlines, One-line tour or Intaglio.`; }
       S.style.layout = v;
     } else stageNote = "", S.style.mark = v;
     renderStyle(), persist(), invalidate(), redraw();
@@ -695,6 +700,7 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
         field: r.field || null,
         regionRecipe: r.regionRecipe || null,
         recipeIds: msg.recipeIds,
+        orig: rgba,
         sub: S.sub,
         stale: !1,
         layers: pens.map((p, i) => {
@@ -702,7 +708,7 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
           for (let k = 0; k < f.length; k += 4) segs.push([f[k], f[k + 1], f[k + 2], f[k + 3]]);
           return { ...p, segs };
         })
-      }, $("go").classList.remove("stale"), prog(1), showResults(), setStatus(`Done in ${((performance.now() - t0) / 1e3).toFixed(1)} s \xB7 ${r.unique} distinct colours solved \xB7 ${W.toFixed(0)} \xD7 ${H.toFixed(0)} mm.`), S.tab === "orig" ? setTab("plot") : draw());
+      }, $("go").classList.remove("stale"), prog(1), showResults(), setStatus(`Done in ${((performance.now() - t0) / 1e3).toFixed(1)} s \xB7 ${r.unique} distinct colours solved \xB7 ${W.toFixed(0)} \xD7 ${H.toFixed(0)} mm.`), S.tab === "orig" ? setTab("plot") : draw(), scoreLater());
     }, inline = async () => {
       try {
         finish(await runPipeline(msg, async (v, l, s) => {
@@ -729,6 +735,45 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
       inline();
     }
   };
+  // Visual match (an S-CIELAB-style estimate, Zhang & Wandell 1997): plot and picture blurred as the eye blurs them from the viewing
+  // distance (lightness stays sharper than colour), then the mean Oklab difference ×100. Lower = more alike. A guide, not a verdict.
+  var LIN = Float32Array.from({ length: 256 }, (_, v) => { let c = v / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
+  function boxBlur(A, w, h, sig) {
+    if (sig < 0.5) return A;
+    let r = Math.max(1, Math.round(Math.sqrt(4 * sig * sig + 1) / 2)), T = new Float32Array(A.length), n = 2 * r + 1;
+    for (let pass = 0; pass < 3; pass++) {
+      for (let y = 0; y < h; y++) { let o = y * w, acc = 0; for (let x = -r; x <= r; x++) acc += A[o + Math.min(w - 1, Math.max(0, x))]; for (let x = 0; x < w; x++) { T[o + x] = acc / n; acc += A[o + Math.min(w - 1, x + r + 1)] - A[o + Math.max(0, x - r)]; } }
+      for (let x = 0; x < w; x++) { let acc = 0; for (let y = -r; y <= r; y++) acc += T[Math.min(h - 1, Math.max(0, y)) * w + x]; for (let y = 0; y < h; y++) { A[y * w + x] = acc / n; acc += T[Math.min(h - 1, y + r + 1) * w + x] - T[Math.max(0, y - r) * w + x]; } }
+    }
+    return A;
+  }
+  function visualScore(res, cm) {
+    if (!res || !res.orig) return null;
+    let ppm = Math.min(4, 900 / Math.max(res.W, res.H)), w = Math.max(8, Math.round(res.W * ppm)), h = Math.max(8, Math.round(res.H * ppm));
+    let c = document.createElement("canvas"), o = document.createElement("canvas"), t = document.createElement("canvas");
+    c.width = o.width = w, c.height = o.height = h, t.width = res.mw, t.height = res.mh;
+    let x = c.getContext("2d", { willReadFrequently: !0 });
+    x.fillStyle = res.sub, x.fillRect(0, 0, w, h), x.lineCap = "round";
+    res.layers.forEach((l, i) => {
+      if (!kept(l)) return;
+      let path = new Path2D();
+      for (let [a, b, cc, d] of planned(i)) path.moveTo(a * ppm, b * ppm), path.lineTo(cc * ppm, d * ppm);
+      x.lineWidth = Math.max(0.5, l.width * ppm), x.strokeStyle = l.hex, x.globalCompositeOperation = "multiply", x.globalAlpha = 1, x.stroke(path), x.globalCompositeOperation = "source-over", x.globalAlpha = l.opacity, x.stroke(path);
+    }), x.globalAlpha = 1, x.globalCompositeOperation = "source-over";
+    t.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(res.orig), res.mw, res.mh), 0, 0);
+    let ox = o.getContext("2d", { willReadFrequently: !0 });
+    ox.imageSmoothingQuality = "high", ox.drawImage(t, 0, 0, w, h);
+    let mm = Math.max(10, +cm || 60) * 10, sL = mm * 0.00105 * ppm, sC = mm * 0.007 * ppm, lab = [0, 0, 0];
+    let chans = (d) => { let N = w * h, L = new Float32Array(N), A = new Float32Array(N), B = new Float32Array(N); for (let i = 0; i < N; i++) core_default.oklab(LIN[d[i * 4]], LIN[d[i * 4 + 1]], LIN[d[i * 4 + 2]], lab), L[i] = lab[0], A[i] = lab[1], B[i] = lab[2]; return [boxBlur(L, w, h, sL), boxBlur(A, w, h, sC), boxBlur(B, w, h, sC)]; };
+    let P = chans(x.getImageData(0, 0, w, h).data), Q = chans(ox.getImageData(0, 0, w, h).data), sum = 0;
+    for (let i = 0; i < w * h; i++) sum += Math.hypot(P[0][i] - Q[0][i], P[1][i] - Q[1][i], P[2][i] - Q[2][i]);
+    return sum / (w * h) * 100;
+  }
+  var scoreLater = () => setTimeout(() => {
+    if (!result) return;
+    let r = result, v = visualScore(r, S.mix.view);
+    r === result && v != null && (r.score = v, $("status").textContent = $("status").textContent.replace(/ \u00b7 Looks like the picture.*$/, "") + ` \u00b7 Looks like the picture: \u0394E ${v.toFixed(1)} from ${S.mix.view} cm (lower = closer)`);
+  }, 30);
   var dwell = () => ((S.g.down + `
 ` + S.g.up).match(/G4\s*P\s*([\d.]+)/gi) || []).reduce((s, x) => s + parseFloat(x.replace(/G4\s*P\s*/i, "")), 0), fmtT = (s) => s < 3600 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h";
   function showResults() {
@@ -1911,7 +1956,7 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
     new IntersectionObserver((en) => { for (let e of en) rb.classList.toggle("fl", !e.isIntersecting); }, { threshold: 0 }).observe(hd);
   } catch (e) {}
   renderGuideBar();
-  window.__chReady = !0, window.__chResult = () => result;
+  window.__chReady = !0, window.__chResult = () => result, window.__core = core_default;
   Promise.all([refresh("pensets"), refresh("styles"), refresh("projects")]).then(() => {
     storeMode() === "local" && setStatus("Presets are saved in this browser.");
   });

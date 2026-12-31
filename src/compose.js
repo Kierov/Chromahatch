@@ -28,7 +28,7 @@
       }
       ,
       {
-        id: "flow", name: "Edge flow", flow: !0, layouts: ["stream", "tour"],
+        id: "flow", name: "Edge flow", flow: !0, layouts: ["stream", "tour", "intaglio"],
         blurb: "A smooth direction at every point, following the image's edges and your drawn guides. Lines bend continuously instead of turning patch by patch. Works with the Streamlines and One-line tour layouts.",
         params: [
           { key: "smooth", label: "Smoothness mm", type: "number", min: 0.5, step: 0.5, def: 3, tip: "How far edge directions are averaged. Small = lines hug every detail; large = calm, sweeping curves." },
@@ -40,7 +40,98 @@
         fieldOpts: (P, pens, W, mw, guides, mh) => ({ blurPx: Math.max(1, (+P.smooth || 3) / W * mw), across: !!+P.across, flat: +P.flat ? "base" : "fill", base: pens.length ? pens[0].angle : 45,
           gmode: +P.guide, reach: (+P.reach || 15) / W * mw, guides: guideSamples(guides, mw, mh) })
       }
+      ,
+      {
+        id: "spiral", name: "Spiral / concentric", centre: !0, layouts: ["rows", "stream", "tour", "intaglio"],
+        blurb: "Rings or one spiral around a centre point, in the shape you choose. With Parallel rows and Intaglio the rings are exact; with Streamlines and One-line tour the lines follow the ring direction.",
+        params: [
+          { key: "kind", label: "Lines", type: "select", options: [[0, "Rings"], [1, "Spiral"]], def: 0, tip: "Rings: closed loops one inside the other. Spiral: one line winding out from the centre (with Parallel rows and Intaglio it is truly one line per pen)." },
+          { key: "shape", label: "Shape", type: "select", options: [[0, "Circle"], [1, "Square"], [2, "Hexagon"], [3, "Octagon"], [4, "Superformula"]], def: 0, tip: "Outline of each ring. Superformula uses the four numbers below." },
+          { key: "cx", label: "Centre across %", type: "number", min: -50, max: 150, step: 1, def: 50, tip: "Centre position from the left edge, in % of the picture width. Values outside 0\u2013100 put the centre off the paper (arcs instead of rings)." },
+          { key: "cy", label: "Centre down %", type: "number", min: -50, max: 150, step: 1, def: 50, tip: "Centre position from the top edge, in % of the picture height." },
+          { key: "rot", label: "Shape turn", type: "range", min: 0, max: 180, step: 1, def: 0, unit: "\u00b0", tip: "Turns the ring shape (no effect on circles)." },
+          { key: "twist", label: "Spiral angle", type: "range", min: 2, max: 80, step: 1, def: 12, unit: "\u00b0", layouts: ["stream", "tour"], tip: "Only for Spiral with Streamlines or One-line tour: how steeply the lines wind outwards. Small = nearly rings, large = nearly straight rays." },
+          { key: "m", label: "Superformula m", type: "number", min: 0, max: 24, step: 1, def: 5, tip: "Only for the Superformula shape: number of lobes (symmetry)." },
+          { key: "n1", label: "Superformula n1", type: "number", min: 0.1, max: 40, step: 0.1, def: 2, tip: "Only for Superformula: overall pinch. Small = spiky star, large = round." },
+          { key: "n2", label: "Superformula n2", type: "number", min: 0.1, max: 40, step: 0.1, def: 7, tip: "Only for Superformula: shape of the lobes (with n3)." },
+          { key: "n3", label: "Superformula n3", type: "number", min: 0.1, max: 40, step: 0.1, def: 7, tip: "Only for Superformula: shape of the lobes (with n2). Different from n2 makes it lopsided." }
+        ]
+      }
     ];
+    // ---------- Shapes: superformula (Gielis 2003) and the ring geometry built on it ----------
+    const superR = (phi, m, n1, n2, n3) => { let t = m * phi / 4, a = Math.pow(Math.abs(Math.cos(t)), n2) + Math.pow(Math.abs(Math.sin(t)), n3); return a > 1e-12 ? Math.pow(a, -1 / n1) : 1e6; };
+    // R(theta) for a ring shape, scaled so the typical gap between neighbouring rings (measured square to the ring) equals the ring spacing
+    function shapeFn(P) {
+      let sh = +P.shape || 0, rot = (+P.rot || 0) * Math.PI / 180, poly = (n) => (t) => { let k = 2 * Math.PI / n, u = ((t % k) + k) % k; return Math.cos(Math.PI / n) / Math.cos(u - Math.PI / n); };
+      let base = sh === 1 ? poly(4) : sh === 2 ? poly(6) : sh === 3 ? poly(8) : sh === 4 ? (t) => superR(t, +P.m || 0, Math.max(0.05, +P.n1 || 1), Math.max(0.05, +P.n2 || 1), Math.max(0.05, +P.n3 || 1)) : () => 1;
+      let N = 720, T = new Float64Array(N + 1);
+      for (let i = 0; i <= N; i++) T[i] = Math.min(1e3, base(i / N * 2 * Math.PI));
+      let mx = Math.max(...T);
+      for (let i = 0; i <= N; i++) T[i] = Math.max(T[i], mx * 0.02);
+      // gap square to the ring: R cos(beta), tan(beta) = R'/R; take its median as the unit
+      let g = [];
+      for (let i = 0; i < N; i++) { let d = (T[i + 1] - T[(i + N - 1) % N]) / (2 * 2 * Math.PI / N), R = T[i]; g.push(R / Math.hypot(1, d / R)); }
+      g.sort((a, b) => a - b);
+      let unit = g[N >> 1] || 1;
+      for (let i = 0; i <= N; i++) T[i] /= unit;
+      return (th) => { let u = ((th - rot) / (2 * Math.PI) % 1 + 1) % 1 * N, i = u | 0, f = u - i; return T[i] * (1 - f) + T[Math.min(N, i + 1)] * f; };
+    }
+    // Rings (kind 0) or one spiral (kind 1) at spacing s around the centre, clipped to [0,W]x[0,H]; ph shifts rings per pen
+    function ringLines(P, W, H, s, ph) {
+      let R = shapeFn(P), cx = +(P.cx ?? 50) / 100 * W, cy = +(P.cy ?? 50) / 100 * H, rhoMax = 0;
+      for (let i = 0; i <= 400; i++) {
+        let t = i / 100, x = t < 1 ? t * W : t < 2 ? W : t < 3 ? (3 - t) * W : 0, y = t < 1 ? 0 : t < 2 ? (t - 1) * H : t < 3 ? H : (4 - t) * H, dx = x - cx, dy = y - cy;
+        rhoMax = Math.max(rhoMax, Math.hypot(dx, dy) / R(Math.atan2(dy, dx)));
+      }
+      let rhoMin = cx >= 0 && cx <= W && cy >= 0 && cy <= H ? 0 : (() => { let m = 1e9; for (let i = 0; i <= 400; i++) { let t = i / 100, x = t < 1 ? t * W : t < 2 ? W : t < 3 ? (3 - t) * W : 0, y = t < 1 ? 0 : t < 2 ? (t - 1) * H : t < 3 ? H : (4 - t) * H, dx = x - cx, dy = y - cy; m = Math.min(m, Math.hypot(dx, dy) / R(Math.atan2(dy, dx))); } return m * 0.5; })();
+      let lines = [], run = [], inR = (x, y) => x >= 0 && y >= 0 && x <= W && y <= H, flush = () => { run.length > 1 && lines.push(run), run = []; };
+      let walk = (rhoAt, th0, th1) => {
+        let th = th0;
+        for (; th <= th1;) {
+          let rho = rhoAt(th), r = rho * R(th), x = cx + r * Math.cos(th), y = cy + r * Math.sin(th);
+          inR(x, y) ? run.push([x, y]) : flush();
+          th += Math.min(0.2, 0.3 / Math.max(0.3, r));
+        }
+        flush();
+      };
+      if (+P.kind === 1) {
+        let k0 = Math.max(0, rhoMin / s - 1);
+        walk((th) => (th / (2 * Math.PI) + ph) * s, k0 * 2 * Math.PI, (rhoMax / s + 1) * 2 * Math.PI);
+      } else for (let k = Math.max(0, Math.floor(rhoMin / s)); (k + ph) * s <= rhoMax; k++) {
+        let rho = (k + ph) * s;
+        if (rho <= 0) continue;
+        let n0 = lines.length;
+        let th0 = k * 2.39996323; // golden angle: ring starts (and their dash phases) don't line up into a seam
+        walk(() => rho, th0, th0 + 2 * Math.PI + 1e-9);
+        // join a ring cut at angle 0 when both ends are inside
+        if (lines.length - n0 >= 2) { let a = lines[n0], b = lines[lines.length - 1], A = a[0], B = b[b.length - 1]; Math.hypot(A[0] - B[0], A[1] - B[1]) < 0.5 && (lines[n0] = b.concat(a), lines.pop()); }
+      }
+      return lines;
+    }
+    // ring direction at a point (tangent to the ring through it), turned by twist for a spiral
+    function ringDir(P) {
+      let R = shapeFn(P), cx = +(P.cx ?? 50) / 100, cy = +(P.cy ?? 50) / 100, tw = +P.kind === 1 ? (+P.twist || 0) * Math.PI / 180 : 0;
+      return (W, H) => (x, y) => {
+        let px = cx * W, py = cy * H, f = (u, v) => Math.hypot(u - px, v - py) / R(Math.atan2(v - py, u - px)), e = 0.05, gx = f(x + e, y) - f(x - e, y), gy = f(x, y + e) - f(x, y - e);
+        return Math.atan2(gy, gx) + Math.PI / 2 - tw;
+      };
+    }
+    // straight rows across a rectangle at an angle, spacing s; global = phase tied to the page so neighbouring regions line up
+    function straightLines([x0, y0, RW, RH], angle, s, ph, global) {
+      let th = angle * Math.PI / 180, ux = Math.cos(th), uy = Math.sin(th), nx = -uy, ny = ux, X1 = x0 + RW, Y1 = y0 + RH, out = [];
+      let proj = [[x0, y0], [X1, y0], [x0, Y1], [X1, Y1]].map(([x, y]) => x * nx + y * ny), n0 = Math.min(...proj), n1 = Math.max(...proj);
+      let kA = global ? Math.floor(n0 / s - ph) : 0, kB = global ? Math.ceil(n1 / s) : Math.ceil((n1 - n0) / s);
+      for (let k = kA; k <= kB; k++) {
+        let o = global ? (k + ph) * s : n0 + (k + ph) * s, bx = o * nx, by = o * ny, tA = -1e9, tB = 1e9;
+        for (let [p, d, lo, hi] of [[bx, ux, x0, X1], [by, uy, y0, Y1]]) {
+          if (Math.abs(d) < 1e-12) { if (p < lo || p > hi) tA = 1, tB = 0; continue; }
+          let a = (lo - p) / d, b = (hi - p) / d;
+          tA = Math.max(tA, Math.min(a, b)), tB = Math.min(tB, Math.max(a, b));
+        }
+        tB - tA > 0.05 && out.push([[bx + tA * ux, by + tA * uy], [bx + tB * ux, by + tB * uy]]);
+      }
+      return out;
+    }
     // guide samples in field pixels; purple (crossing) guides are turned 90° here, so later steps treat all guides alike
     function guideSamples(guides, mw, mh) {
       return (guides || []).map((g) => Bez.flatten(g.p.map(([u, v]) => [u * mw, v * mh])).map(([x, y, t]) => [x, y, g.t === 1 ? t + Math.PI / 2 : t]));
@@ -61,6 +152,13 @@
           { key: "follow", label: "Follow direction", type: "range", min: 1, max: 6, step: 0.5, def: 1, unit: "×", tip: "How much more a hop across the direction costs than one along it. 1 = classic TSP, any direction; 3 = the line mostly runs with the edges." },
           { key: "maxsep", label: "Max dot spacing mm", type: "number", min: 1, step: 0.5, def: 6, tip: "Widest dot spacing in light areas. Lighter than that, dots are dropped at random so tone stays right; the line then makes longer jumps there." },
           { key: "hop", label: "Lift over jumps mm", type: "number", min: 0, step: 1, def: 0, tip: "0 = never lift: one unbroken line per pen (true TSP art; long jumps across light areas add some ink). Otherwise jumps longer than this are travelled with the pen up." }
+        ] },
+      { id: "intaglio", name: "Intaglio (engraving)", ownMark: !0,
+        blurb: "Engraving look: lines at a fixed spacing that swell where the image is dark. A pen can't change its width, so each line is built from parallel strokes one pen-width apart, added from the middle outwards as the tone darkens.",
+        params: [
+          { key: "space", label: "Line spacing mm", type: "number", min: 0.5, step: 0.1, def: 2.5, tip: "Distance between engraved lines. It holds this many strokes side by side (spacing \u00f7 pen width): more strokes = smoother swelling. With a 1 mm pen, 3\u20134 mm works well." },
+          { key: "light", label: "Lightest areas", type: "select", options: [[1, "Dashed centre line"], [0, "Leave blank"]], def: 1, tip: "Below one stroke's worth of tone: break the centre line into dashes so the tone stays right, or leave the paper blank (cleaner, highlights too light)." },
+          { key: "minLen", label: "Shortest stroke mm", type: "number", min: 0, step: 0.1, def: 0.8, tip: "Strokes shorter than this are dropped (fewer pen lifts)." }
         ] }
     ];
     // ---------- Marks ----------
@@ -218,6 +316,69 @@
       });
       return out;
     }
+    // ---------- Intaglio: swelling lines from parallel strokes ----------
+    function intaglioAlong(lines, sample, { pen, index, P, W, H }) {
+      let w = Math.max(0.05, pen.width), S = Math.max(w, +P.space || 2.5), N = Math.max(1, Math.round(S / w)), out = [], minLen = Math.max(0, +P.minLen || 0), dashLight = +P.light !== 0;
+      // stroke offsets from the line's middle, nearest the middle first
+      let offs = Array.from({ length: N }, (_, i) => (i - (N - 1) / 2) * w).sort((a, b) => Math.abs(a) - Math.abs(b) || b - a);
+      const cl = (v, m) => Math.min(m, Math.max(0, v));
+      lines.forEach((line, li) => {
+        let R = Stream.resample(line, 0.25);
+        if (R.length < 2) return;
+        let nrm = R.map((p, i) => { let a = R[Math.max(0, i - 1)], b = R[Math.min(R.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1; return [-dy / L, dx / L]; });
+        let tone = R.map(([x, y]) => sample(cl(x, W), cl(y, H)) * N), arc = 0, ph = (li * 0.618 + index * 0.37) % 1;
+        for (let r = 0; r < N; r++) {
+          let runs = [], run = [], len = 0, close = () => { run.length > 1 && len >= minLen && runs.push(run), run = [], len = 0; };
+          arc = 0;
+          for (let i = 0; i < R.length; i++) {
+            i && (arc += Math.hypot(R[i][0] - R[i - 1][0], R[i][1] - R[i - 1][1]));
+            let n = tone[i], on = r === 0 ? n >= 1 || dashLight && n > 0.02 && (((arc / 2 + ph) % 1 + 1) % 1) < n : n - r >= 0.5;
+            if (on) { let q = [R[i][0] + nrm[i][0] * offs[r], R[i][1] + nrm[i][1] * offs[r]]; run.length && (len += Math.hypot(q[0] - run[run.length - 1][0], q[1] - run[run.length - 1][1])), run.push(q); } else close();
+          }
+          close(), runsToSegs(runs, out);
+        }
+      });
+      return out;
+    }
+    const intaglioRows = (sample, rect, angle, { pen, index, P, global }) => intaglioAlong(straightLines(rect, angle, Math.max(0.1, +P.space || 2.5), (0.5 + index * 0.37) % 1, global), sample, { pen, index, P, W: rect[0] + rect[2], H: rect[1] + rect[3] });
+    // ---------- Superformula loops: each line becomes a chain of loops shaped by the superformula ----------
+    const LOOPS = [[0, 1, 1, 1], [3, 4.5, 10, 10], [4, 12, 15, 15], [5, 2, 7, 7], [6, 1, 1, 1], [8, 0.6, 1, 1]];
+    function loopShape(P) {
+      let [m, n1, n2, n3] = +P.shape === 6 ? [+P.m || 0, Math.max(0.05, +P.n1 || 1), Math.max(0.05, +P.n2 || 1), Math.max(0.05, +P.n3 || 1)] : LOOPS[+P.shape || 0] || LOOPS[0];
+      let N = 256, T = new Float64Array(N + 1);
+      for (let i = 0; i <= N; i++) T[i] = Math.min(1e3, superR(i / N * 2 * Math.PI, m, n1, n2, n3));
+      let mx = Math.max(...T);
+      for (let i = 0; i <= N; i++) T[i] /= mx;
+      let r = (ph) => { let u = ((ph / (2 * Math.PI)) % 1 + 1) % 1 * N, i = u | 0, f = u - i; return T[i] * (1 - f) + T[Math.min(N, i + 1)] * f; };
+      // ink length per unit of advance for loop radius a (in wavelengths): table for inverting tone -> loop size
+      let tab = [];
+      for (let k = 0; k <= 300; k++) {
+        let a = k / 100, L = 0, px = 0, py = a * 0, q = 128;
+        let x0 = a * r(0), y0 = 0;
+        px = x0, py = y0;
+        for (let j = 1; j <= q; j++) { let ph = j / q * 2 * Math.PI, rr = a * r(ph), x = j / q + rr * Math.cos(ph), y = rr * Math.sin(ph); L += Math.hypot(x - px, y - py), px = x, py = y; }
+        tab.push(L);
+      }
+      let F = (a) => { let u = Math.min(300, Math.max(0, a * 100)), i = Math.min(299, u | 0), f = u - i; return tab[i] * (1 - f) + tab[i + 1] * f; };
+      return { r, F };
+    }
+    function curlsAlong(lines, sample, { pen, index, P, W, H, rho }) {
+      let s = Math.max(0.1, +P.row), lam = Math.max(0.3, +P.loop), w = Math.max(0.05, pen.width), { r, F } = loopShape(P), step = lam / 24, out = [], Pd = Math.max(4 * lam, 3);
+      const cl = (v, m) => Math.min(m, Math.max(0, v));
+      lines.forEach((line, li) => {
+        let R = Stream.resample(line, step), runs = [], run = [], arc = 0, prevOn = !1;
+        for (let i = 0; i < R.length; i++) {
+          let [x, y] = R[i], a = R[Math.max(0, i - 1)], b = R[Math.min(R.length - 1, i + 1)], tx = b[0] - a[0], ty = b[1] - a[1], tl = Math.hypot(tx, ty) || 1;
+          tx /= tl, ty /= tl, i && (arc += Math.hypot(x - R[i - 1][0], y - R[i - 1][1]));
+          let c = sample(cl(x, W), cl(y, H)), sp = rho ? 1 / Math.max(1 / (3 * s), rho(x, y)) : s, f = c * sp / w, on = f >= 1 || f > 0.02 && (((arc / Pd + li * 0.618) % 1 + 1) % 1) < f;
+          if (!on) { run.length > 1 && runs.push(run), run = []; continue; }
+          let A = f > 1 ? invert(F, f, Math.max(0, +P.height) * Math.min(sp, 1.5 * s) / lam) * lam : 0, ph = 2 * Math.PI * arc / lam, rr = A * r(ph);
+          run.push([x + rr * (Math.cos(ph) * tx - Math.sin(ph) * ty), y + rr * (Math.cos(ph) * ty + Math.sin(ph) * tx)]);
+        }
+        run.length > 1 && runs.push(run), runsToSegs(runs, out);
+      });
+      return out;
+    }
     const MARKS = [
       {
         id: "dashes", name: "Dashes", blurb: "Straight lines one pen-width apart; tone comes from how many of them are drawn.",
@@ -248,6 +409,22 @@
         ],
         rows: waveRows,
         along: wavesAlong,
+        sepFor: (sample, pen, L, P) => { let s = Math.max(0.1, +P.row); return [() => s, s, s]; }
+      },
+      {
+        id: "curls", name: "Superformula loops", blurb: "Each row becomes a chain of loops; darker = bigger loops. The loop outline comes from the superformula: round curls, triangles, squares, stars or flowers.",
+        params: [
+          { key: "row", label: "Row spacing mm", type: "number", min: 0.3, step: 0.1, def: 2.5, tip: "Distance between rows of loops." },
+          { key: "loop", label: "Loop length mm", type: "number", min: 0.3, step: 0.1, def: 1.5, tip: "How far the line moves forward per loop. Shorter = tighter, denser loops." },
+          { key: "height", label: "Max loop size", type: "range", min: 0.2, max: 1.5, step: 0.05, def: 0.6, unit: "\u00d7 rows", tip: "Largest loop radius as a share of the row spacing. Above 0.5 loops of neighbouring rows overlap in dark areas." },
+          { key: "shape", label: "Loop shape", type: "select", options: [[0, "Round curls"], [1, "Triangles"], [2, "Squares"], [3, "Stars"], [4, "Hexagons"], [5, "Flowers"], [6, "Custom (m, n1, n2, n3)"]], def: 0, tip: "Outline of each loop. Custom uses the four superformula numbers below." },
+          { key: "m", label: "Custom m", type: "number", min: 0, max: 24, step: 1, def: 5, tip: "Only for Custom: number of lobes." },
+          { key: "n1", label: "Custom n1", type: "number", min: 0.1, max: 40, step: 0.1, def: 2, tip: "Only for Custom: small = spiky, large = round." },
+          { key: "n2", label: "Custom n2", type: "number", min: 0.1, max: 40, step: 0.1, def: 7, tip: "Only for Custom: lobe shape." },
+          { key: "n3", label: "Custom n3", type: "number", min: 0.1, max: 40, step: 0.1, def: 7, tip: "Only for Custom: lobe shape (different from n2 = lopsided)." }
+        ],
+        rows: (sample, rect, angle, { pen, index, P, global }) => curlsAlong(straightLines(rect, angle, Math.max(0.1, +P.row), (0.5 + index * 0.37) % 1, global), sample, { pen, index, P, W: rect[0] + rect[2], H: rect[1] + rect[3] }),
+        along: curlsAlong,
         sepFor: (sample, pen, L, P) => { let s = Math.max(0.1, +P.row); return [() => s, s, s]; }
       }
     ];
@@ -309,8 +486,17 @@
     function generate({ sample, W, H, pen, index, pens, style, field, dist, tick = () => {} }) {
       let { dir, layout, mark } = resolve(style), P = style.params[mark.id];
       if (dir.layouts && !dir.layouts.includes(layout.id)) layout = byId(LAYOUTS, dir.layouts[0]);
-      let dirAt = () => 0;
-      if (layout.id === "stream" || layout.id === "tour") {
+      let dirAt = () => 0, ph = (0.5 + index * 0.37) % 1;
+      // Spiral / concentric with rows or intaglio: exact rings (or one spiral) at the row spacing
+      if (dir.centre && (layout.id === "rows" || layout.id === "intaglio")) {
+        let SP = style.params.spiral, LP = style.params[layout.id];
+        if (layout.id === "intaglio") return intaglioAlong(ringLines(SP, W, H, Math.max(0.1, +LP.space || 2.5), ph), sample, { pen, index, P: LP, W, H });
+        let s = mark.id === "dashes" ? Math.max(0.1, pen.width) : Math.max(0.1, +P.row || 2.5), lines = ringLines(SP, W, H, s, ph);
+        tick(0.5);
+        let rho = Stream.density(lines, W, H, Math.max(0.25, s * 0.5), Math.max(1, s * 2.5));
+        return mark.along(lines, sample, { pen, index, P, W, H, sepAt: () => s, rho });
+      }
+      if (layout.id === "stream" || layout.id === "tour" || layout.id === "intaglio" && dir.flow) {
         let off = (pen.angle - (pens.length ? pens[0].angle : pen.angle)) * Math.PI / 180;
         if (dir.flow && field && field.kind === "flow") {
           let F = field, sx = (F.w - 1) / W, sy = (F.h - 1) / H;
@@ -322,7 +508,12 @@
         } else if (dir.regions && field && field.labels) {
           let F = field, sx = F.w / W, sy = F.h / H;
           dirAt = (x, y) => F.angles[F.labels[Math.min(F.h - 1, Math.max(0, y * sy | 0)) * F.w + Math.min(F.w - 1, Math.max(0, x * sx | 0))]] * Math.PI / 180 + off;
-        } else { let a = pen.angle * Math.PI / 180; dirAt = () => a; }
+        } else if (dir.centre) { let d = ringDir(style.params.spiral)(W, H); dirAt = (x, y) => d(x, y) + off; }
+        else { let a = pen.angle * Math.PI / 180; dirAt = () => a; }
+        if (layout.id === "intaglio") {
+          let LP = style.params.intaglio, S = Math.max(0.1, +LP.space || 2.5), lines = Stream.trace(dirAt, () => S, { W, H, sepMax: S, sepMin: S, step: 0.3, minLen: 3, test: 0.6, tick });
+          return intaglioAlong(lines, sample, { pen, index, P: LP, W, H });
+        }
         if (layout.id === "tour") return Tour.draw({ sample, W, H, pen, index, P: style.params.tour, dirAt, tick });
         let LP = style.params[layout.id], [sepAt, sepMax, sepMin] = mark.sepFor(sample, pen, LP, P);
         let lines = Stream.trace(dirAt, sepAt, { W, H, sepMax, sepMin, step: 0.3, minLen: Math.max(0.5, +LP.minLine || 3), test: +LP.stop || 0.5, tick });
@@ -330,7 +521,8 @@
         let rho = Stream.density(lines, W, H, Math.max(0.25, sepMin), Math.max(1, sepMax * 1.2));
         return mark.along(lines, sample, { pen, index, P, W, H, sepAt, rho });
       }
-      if (!dir.regions || !field) return mark.rows(sample, [0, 0, W, H], pen.angle, { pen, index, P, global: !1 });
+      let rowsFn = layout.id === "intaglio" ? intaglioRows : mark.rows, RP = layout.id === "intaglio" ? style.params.intaglio : P;
+      if (!dir.regions || !field) return rowsFn(sample, [0, 0, W, H], pen.angle, { pen, index, P: RP, global: !1 });
       let F = field, sx = F.w / W, sy = F.h / H, off = pen.angle - (pens.length ? pens[0].angle : pen.angle), segs = [], mmPerPx = W / F.w;
       let px = (x, y) => Math.min(F.h - 1, Math.max(0, y * sy | 0)) * F.w + Math.min(F.w - 1, Math.max(0, x * sx | 0));
       let edgeDist = dist ? (x, y) => dist[px(x, y)] * mmPerPx : null;
@@ -349,9 +541,9 @@
         oi % 16 || tick(oi / order.length);
         let masked = (x, y) => F.labels[px(x, y)] === g ? sample(x, y) : 0;
         let x0 = bb[g * 4] / sx, y0 = bb[g * 4 + 1] / sy, x1 = bb[g * 4 + 2] / sx, y1 = bb[g * 4 + 3] / sy;
-        for (let q of mark.rows(masked, [x0, y0, x1 - x0, y1 - y0], F.angles[g] + off, { pen, index, P, global: !0, edgeDist, raw: sample, inside: (x, y) => F.labels[px(x, y)] === g })) segs.push(q);
+        for (let q of rowsFn(masked, [x0, y0, x1 - x0, y1 - y0], F.angles[g] + off, { pen, index, P: RP, global: !0, edgeDist, raw: sample, inside: (x, y) => F.labels[px(x, y)] === g })) segs.push(q);
       }
       return segs;
     }
-    return { DIRS, LAYOUTS, MARKS, PRESETS, defaultStyle, migrate, resolve, generate, edgeDistance, defaults, guideSamples };
+    return { DIRS, LAYOUTS, MARKS, PRESETS, defaultStyle, migrate, resolve, generate, edgeDistance, defaults, guideSamples, shapeFn, ringLines };
   })();
