@@ -1,7 +1,7 @@
 # Concatenates src/ sections into index.html: one IIFE for the page, one for the worker (embedded as a string).
 import json, sys
 MAIN = json.load(open('order.json'))
-WORKER = [p for p in MAIN if p.split('/')[-1] in ('core.js', 'field.js', 'bezier.js', 'stream.js', 'tour.js') or p.endswith('compose.js') or p.endswith('pipeline.js')] + ['src/worker.js']
+WORKER = [p for p in MAIN if p.split('/')[-1] in ('core.js', 'field.js', 'bezier.js', 'stream.js', 'tour.js', 'net.js') or p.endswith('compose.js') or p.endswith('pipeline.js')] + ['src/worker.js']
 def iife(files):
     out = ['(() => {']
     for f in files:

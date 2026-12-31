@@ -112,7 +112,7 @@
     const dang = (a, b) => { let d = Math.abs(a - b) % 180; return d > 90 ? 180 - d : d; };
     // opts: { sizePx, compact, group (deg), snap (deg, 0 = free), across (bool), flat ('fill'|'base'), base (deg) }
     function patchField(rgba, w, h, o) {
-      let planes = labPlanes(rgba, w, h), T = tensor(planes, w, h, Math.max(1, Math.round(o.sizePx / 6))), sp = slic(planes, w, h, o.sizePx, o.compact), { labels, n } = sp;
+      let planes = labPlanes(rgba, w, h), T = tensor(planes, w, h, Math.max(1, Math.round(o.sizePx / 6))), sp = o.labels ? { labels: o.labels, n: o.n } : slic(planes, w, h, o.sizePx, o.compact), { labels, n } = sp;
       let sxx = new Float64Array(n), sxy = new Float64Array(n), syy = new Float64Array(n), cnt = new Float64Array(n), cx = new Float64Array(n), cy = new Float64Array(n);
       for (let i = 0; i < w * h; i++) {
         let k = labels[i];
@@ -167,7 +167,7 @@
       let parent = Int32Array.from({ length: n }, (_, i) => i), find = (i) => { for (; parent[i] !== i; i = parent[i] = parent[parent[i]]); return i; };
       let gx = new Float64Array(n), gy = new Float64Array(n), gw = new Float64Array(n), deg = (k) => (Math.atan2(gy[k], gx[k]) * 90 / Math.PI + 180) % 180;
       for (let k = 0; k < n; k++) { let m = Math.max(wt[k], 0.05 * med + 1e-12) * cnt[k]; gx[k] = Math.cos(ang[k]) * m, gy[k] = Math.sin(ang[k]) * m, gw[k] = cnt[k]; }
-      if (o.group > 0) {
+      if (o.group > 0 && !o.labels) {
         let pairs = [];
         for (let k = 0; k < n; k++) for (let j of adj[k]) j > k && pairs.push([dang(deg(k), deg(j)), k, j]);
         pairs.sort((p, q2) => p[0] - q2[0]);

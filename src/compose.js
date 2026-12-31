@@ -20,7 +20,8 @@
           { key: "flat", label: "Flat areas", type: "select", options: [[0, "Follow neighbours"], [1, "Use dial angle"]], def: 0, tip: "Patches with no clear edge either take the direction of the patches around them, or the top pen's dial angle." },
           { key: "guide", label: "Drawn guides", type: "select", options: [[1, "Steer nearby patches"], [2, "Only where edges are weak"], [3, "Decide everywhere"], [0, "Ignore"]], def: 1, tip: "How the guide curves you draw on the preview turn the patches. Steer: patches near a guide follow it, fading with distance. Weak edges only: guides fill in where the image has no clear direction, strong edges win. Everywhere: every patch follows the nearest guides, edges ignored." },
           { key: "reach", label: "Guide reach mm", type: "number", min: 1, step: 1, def: 15, tip: "How far a guide's influence reaches before it fades out." },
-          { key: "fixed", hidden: !0, type: "number", def: 0 }
+          { key: "fixed", hidden: !0, type: "number", def: 0 },
+          { key: "src", hidden: !0, type: "number", def: 0 }
         ],
         fieldOpts: (P, pens, W, mw, guides, mh) => ({ sizePx: Math.max(3, P.size / W * mw), compact: +P.compact, group: +P.group, snap: +P.snap, across: !!+P.across, flat: +P.flat ? "base" : "fill", base: pens.length ? pens[0].angle : 45,
           gmode: +P.guide, reach: (+P.reach || 15) / W * mw, guides: guideSamples(guides, mw, mh) })
@@ -252,9 +253,9 @@
     ];
     const PRESETS = [
       { id: "parallel", name: "Parallel hatch", dir: "dial", layout: "rows", mark: "dashes" },
-      { id: "edgepatch", name: "Edge patches", dir: "patches", layout: "rows", mark: "dashes", set: { patches: { fixed: 0 } } },
+      { id: "edgepatch", name: "Edge patches", dir: "patches", layout: "rows", mark: "dashes", set: { patches: { fixed: 0, src: 0 } } },
       { id: "squiggle", name: "Squiggle", dir: "dial", layout: "rows", mark: "waves" },
-      { id: "edgesquiggle", name: "Edge squiggle", dir: "patches", layout: "rows", mark: "waves", set: { patches: { fixed: 0 } } },
+      { id: "edgesquiggle", name: "Edge squiggle", dir: "patches", layout: "rows", mark: "waves", set: { patches: { fixed: 0, src: 0 } } },
       { id: "flowlines", name: "Flow lines", dir: "flow", layout: "stream", mark: "dashes" },
       { id: "flowsquiggle", name: "Flow squiggle", dir: "flow", layout: "stream", mark: "waves" },
       { id: "tsp", name: "TSP art", dir: "dial", layout: "tour", mark: "dashes", set: { tour: { place: 0, follow: 1 } } },
