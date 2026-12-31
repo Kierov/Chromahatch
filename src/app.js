@@ -44,6 +44,7 @@ M5`, down: `M3 S1000
 G4 P0.25`, up: `M5
 G4 P0.15`, footer: "M5" },
     calRef: null,
+    penSet: "",
     cull: 3,
     opt: { on: 1, order: 2, merge: 0.3, join: 2, ink: 15, minStroke: 0, maxSeg: 0 },
     guides: [],
@@ -85,7 +86,7 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
     Array.isArray(x.rules) && (s.rules = x.rules.slice(0, 20).filter((r) => r && ["dark", "light", "busy", "calm"].includes(r.k)).map((r) => ({ k: r.k, t: Math.max(0, Math.min(100, +r.t || 0)), r: String(r.r || "") })));
     if (x.cull != null && isFinite(+x.cull)) s.cull = Math.max(0, Math.min(50, +x.cull));
     if (x.skip && typeof x.skip == "object") for (let k in x.skip) x.skip[k] === !0 && (s.skip[String(k).slice(0, 80)] = !0);
-    return s.calRef = x.calRef ?? null, s.dock = !!x.dock, s.tab = x.tab || "orig", s;
+    return s.calRef = x.calRef ?? null, s.penSet = String(x.penSet || "").slice(0, 80), s.dock = !!x.dock, s.tab = x.tab || "orig", s;
   }
   var S;
   try {
@@ -337,7 +338,7 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
   var presetOf = () => Compose.PRESETS.find((p) => p.dir === S.style.dir && p.layout === S.style.layout && (p.mark === S.style.mark || Compose.resolve(S.style).layout.ownMark) && Object.entries(p.set || {}).every(([c, o]) => Object.entries(o).every(([k, v]) => +(S.style.params[c] || {})[k] === v)));
   var REGIONS = [
     { id: "none", name: "None (whole image)", blurb: "The whole image is one region." },
-    { id: "patches", name: "Edge patches", blurb: "The image is cut into patches along its edges. Each patch can take its own direction (stage 2); lines stop and restart at patch borders." },
+    { id: "patches", name: "Edge patches", blurb: "The image is cut into patches along its edges. Each patch can take its own direction (stage 3); lines stop and restart at patch borders." },
     { id: "net", name: "Drawn / mosaic", blurb: "Regions are what your lines enclose: draw them, or start from a mosaic, then edit points and curves on the preview (Edit regions, bottom left) and pull them onto image edges with Snap to edges." }
   ], DIRECTIONS = [
     { id: "fixed", name: "Fixed angle per pen", blurb: "Every pen hatches at its own angle from the dial below, the same across the whole image." },
@@ -381,9 +382,9 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
       (st.regions === "patches" ? `<div class="g2">${paramHTML(Compose.DIRS[1], PP, regions, C, (p) => p.stage === "regions")}</div>` : "") +
       (st.regions === "net" ? `<h3>Mosaic</h3><div class="g2"><label title="Shape of the cells">Shape<select data-no="shape">${[["squares", "Squares"], ["hexagons", "Hexagons"], ["triangles", "Triangles"], ["bricks", "Bricks"]].map(([v, l]) => nOpt("shape", l, v)).join("")}</select></label><label title="Cell width">Cell size mm<input type="number" data-no="size" min="3" step="1" value="${NO.size}"></label><label class="rng" title="How far points wander from the regular grid"><span>Irregular<output>${Math.round(NO.jitter * 100)}%</output></span><input type="range" data-no="jitter" min="0" max="1" step="0.05" value="${NO.jitter}"></label><label class="rng" title="How much each line bends"><span>Bend<output>${Math.round(NO.bend * 100)}%</output></span><input type="range" data-no="bend" min="0" max="1" step="0.05" value="${NO.bend}"></label></div><div class="row"><button type="button" id="nMosaic" title="Replace the region lines with a new mosaic (Undo brings the old ones back). Each press gives a new random variation.">Make mosaic</button></div>
         <h3>Between regions</h3><div class="g2"><label title="Empty paper left along every region line, in mm (0 = regions touch)">Gap mm<input type="number" data-no="gap" min="0" step="0.5" value="${NO.gap}"></label><label title="Draw the region lines themselves with one pen">Outline pen<select data-no="outPen"><option value="-1">None</option>${S.pens.map((p, i) => nOpt("outPen", `${i + 1}. ${p.name}`, i)).join("")}</select></label><label title="How many times each outline is drawn (back and forth)">Outline passes<input type="number" data-no="passes" min="1" max="6" step="1" value="${NO.passes}"></label></div><p class="note">${S.net.edges.length ? `${S.net.edges.length} lines, ${S.net.pts.length} points.` : "No region lines yet: make a mosaic or draw lines with Edit regions."}</p>` : "") + note(stageNote.startsWith("Regions") ? stageNote : "");
-    $("stDir").innerHTML = selHTML("direction", DIRECTIONS, st.direction) + `<p class="note">${esc(D.blurb)}</p>` +
+    $("stDir").innerHTML = selHTML("direction", DIRECTIONS, st.direction, (x) => x.id === "edges" && st.regions === "none" ? "needs regions (stage 1)" : x.id === "flow" && st.regions !== "none" ? "not inside regions yet" : x.id === "flow" && C.layout.id === "rows" ? "needs Streamlines or One-line tour (stage 2)" : "") + `<p class="note">${esc(D.blurb)}</p>` +
       (st.direction === "fixed" ? "" : `<div class="g2">${paramHTML(C.dir, PD, regions, C, (p) => p.stage !== "regions")}</div>`) + note(stageNote.startsWith("Direction") ? stageNote : "");
-    $("stFill").innerHTML = selHTML("fill", Compose.LAYOUTS, C.layout.id, (x) => C.dir.layouts && !C.dir.layouts.includes(x.id) ? "not with Smooth edge flow" : "") + `<p class="note">${esc(C.layout.blurb || (C.layout.id === "rows" ? "Straight parallel rows at the stage 2 direction, spaced so each pen lays the ink its colour needs." : ""))}</p><div class="g2">${paramHTML(C.layout, S.style.params[C.layout.id], regions, C)}</div>`;
+    $("stFill").innerHTML = selHTML("fill", Compose.LAYOUTS, C.layout.id) + `<p class="note">${esc(C.layout.blurb || (C.layout.id === "rows" ? "Straight parallel rows at the stage 3 direction, spaced so each pen lays the ink its colour needs." : ""))}</p><div class="g2">${paramHTML(C.layout, S.style.params[C.layout.id], regions, C)}</div>`;
     $("stLine").innerHTML = C.layout.ownMark ? `<select disabled aria-label="line style"><option>Not used</option></select><p class="note">One-line tour draws one plain continuous line per pen, so there is no line style to choose.</p>` :
       selHTML("line", Compose.MARKS, C.mark.id) + `<p class="note">${esc(C.mark.blurb || "")}</p><div class="g2">${paramHTML(C.mark, S.style.params[C.mark.id], regions, C)}</div>`;
     let sums = { regions: R.name, direction: D.name, fill: C.layout.name, line: C.layout.ownMark ? "Not used" : C.mark.name }, changed = stageNote.startsWith("Regions") ? "regions" : stageNote.startsWith("Direction") ? "direction" : "";
@@ -534,7 +535,13 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
     let k = e.target.dataset.stage;
     if (!k) return;
     let st = stageOf(), v = e.target.value;
-    k === "regions" ? setStages(v, st.direction, k) : k === "direction" ? setStages(st.regions, v, k) : (stageNote = "", k === "fill" ? S.style.layout = v : S.style.mark = v);
+    if (k === "regions") setStages(v, st.direction, k);
+    else if (k === "direction") setStages(st.regions, v, k);
+    else if (k === "fill") {
+      stageNote = "";
+      if (st.direction === "flow" && !(Compose.DIRS.find((x) => x.id === "flow").layouts || []).includes(v)) { let d = st.regions === "none" ? "fixed" : "edges"; setStages(st.regions, d, "fill"), stageNote = `Direction changed to ${DIRECTIONS.find((x) => x.id === d).name}: smooth edge flow needs Streamlines or One-line tour.`; }
+      S.style.layout = v;
+    } else stageNote = "", S.style.mark = v;
     renderStyle(), persist(), invalidate(), redraw();
   });
   $("hatchStages").addEventListener("input", (e) => {
@@ -1397,6 +1404,8 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
     if (kind === "pensets") {
       let k = $("penSetSel").value;
       $("penSetSel").innerHTML = '<option value="">\u2014 choose a pen set \u2014</option><optgroup label="Built-in">' + Object.keys(BUILTIN_PENSETS).map((n) => `<option value="b:${esc(n)}">${esc(n)}</option>`).join("") + "</optgroup>" + (lists.pensets.length ? '<optgroup label="Saved">' + lists.pensets.map((p) => `<option value="s:${esc(p.id)}">${esc(p.name)}</option>`).join("") + "</optgroup>" : ""), $("penSetSel").value = [...$("penSetSel").options].some((o) => o.value === k) ? k : "";
+      if (!$("penSetSel").value && S.penSet) { let m = lists.pensets.find((p) => p.name === S.penSet); $("penSetSel").value = m ? "s:" + m.id : BUILTIN_PENSETS[S.penSet] ? "b:" + S.penSet : ""; }
+      $("penSetWhere").textContent = `${lists.pensets.length} saved pen set${lists.pensets.length === 1 ? "" : "s"}, kept ${storeMode() === "cloud" ? "in your Claude account (any browser)" : "in this browser only"}.`;
     }
     if (kind === "styles") {
       let k = $("styleSetSel").value;
@@ -1412,14 +1421,17 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
     let v = $("penSetSel").value;
     if (!v) return;
     let d = v.startsWith("b:") ? BUILTIN_PENSETS[v.slice(2)] : (lists.pensets.find((p) => p.id === v.slice(2)) || {}).data;
-    d && (S.sub = String(d.sub || "#ffffff"), S.pens = (d.pens || []).map(cleanPen), S.pens.length || (S.pens = clone(DEF.pens)), $("sub").value = S.sub, renderPens(), persist(), invalidate(), draw(), setStatus("Pen set loaded."));
+    let nm = v.startsWith("b:") ? v.slice(2) : (lists.pensets.find((p) => p.id === v.slice(2)) || {}).name || "";
+    d && (S.sub = String(d.sub || "#ffffff"), S.pens = (d.pens || []).map(cleanPen), S.pens.length || (S.pens = clone(DEF.pens)), S.penSet = nm, $("sub").value = S.sub, renderPens(), persist(), invalidate(), draw(), setStatus(`Pen set "${nm}" loaded.`));
   };
   var penData = () => ({ sub: S.sub, pens: clone(S.pens) });
+  // File-name piece from the current pen set's name ("" when the pens came from nowhere named)
+  var penSetFile = () => String(S.penSet || "").replace(/[^\p{L}\p{N} ._-]/gu, "").trim().replace(/\s+/g, " ").slice(0, 60);
   // ---------- Pen files: pens + their calibration + substrate, shareable without image or other settings ----------
   var PEN_FORMAT = "chromahatch-pens", PEN_FORMAT_VERSION = 1, isPenFile = (d) => d && d.format === PEN_FORMAT;
   $("pensExport").onclick = () => {
-    let data = { format: PEN_FORMAT, version: PEN_FORMAT_VERSION, app: "chromahatch", savedAt: new Date().toISOString(), sub: S.sub, pens: clone(S.pens), calRef: S.calRef };
-    save2(`chromahatch-pens-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data, null, 2));
+    let data = { format: PEN_FORMAT, version: PEN_FORMAT_VERSION, app: "chromahatch", savedAt: new Date().toISOString(), name: S.penSet || "", sub: S.sub, pens: clone(S.pens), calRef: S.calRef }, n = penSetFile();
+    save2(`${n ? n + " - " : ""}chromahatch-pens-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data, null, 2));
   };
   async function importPens(d, fname) {
     if (!isPenFile(d)) return setStatus(`"${fname}" is not a Chromahatch pen file.`);
@@ -1427,9 +1439,17 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
     let pens = (Array.isArray(d.pens) ? d.pens : []).filter((q) => q && typeof q == "object").slice(0, 24).map(cleanPen);
     if (!pens.length) return setStatus(`"${fname}" contains no usable pens.`);
     let sub = /^#[0-9a-f]{6}$/i.test(d.sub || "") ? d.sub : S.sub;
-    if (!await askConfirm("Import pens?", `Load ${pens.length} pen${pens.length > 1 ? "s" : ""} (${pens.map((p) => p.name).join(", ")}) and the substrate colour from "${fname}". Your current pen list is replaced; the image, filters, style and export settings stay. Save your current pens as a pen set first if you want to keep them.`, "Import")) return;
-    S.pens = pens, S.sub = sub, S.calRef = Number.isInteger(d.calRef) && d.calRef >= 0 && d.calRef < pens.length ? d.calRef : null;
-    $("sub").value = S.sub, renderPens(), persist(), invalidate(), draw(), setStatus(`Imported ${pens.length} pens from "${fname}".`);
+    let nm = String(d.name || "").trim().slice(0, 80) || String(fname).replace(/\.json$/i, "").replace(/\s*-?\s*chromahatch-pens-\d{4}-\d{2}-\d{2}$/, "").slice(0, 80) || "Imported pens";
+    if (lists.pensets.some((p) => p.name === nm)) { let k = 2; while (lists.pensets.some((p) => p.name === `${nm} (${k})`)) k++; nm = `${nm} (${k})`; }
+    if (!await askConfirm("Import pens?", `Add the pen set "${nm}" from "${fname}" to your saved pen sets and switch to it: ${pens.length} pen${pens.length > 1 ? "s" : ""} (${pens.map((p) => p.name).join(", ")}) and the substrate colour. The pens you have now are replaced in the pen list; if they are a saved set, they stay saved. The image, filters, style and export settings stay.`, "Import")) return;
+    S.pens = pens, S.sub = sub, S.penSet = nm, S.calRef = Number.isInteger(d.calRef) && d.calRef >= 0 && d.calRef < pens.length ? d.calRef : null;
+    $("sub").value = S.sub, renderPens(), persist(), invalidate(), draw();
+    try {
+      let id = await save("pensets", null, nm, penData());
+      await refresh("pensets"), $("penSetSel").value = "s:" + id, setStatus(`Imported ${pens.length} pens from "${fname}" as the pen set "${nm}"${storeMode() === "cloud" ? "" : " (saved in this browser)"}.`);
+    } catch (e) {
+      setStatus(`Imported ${pens.length} pens from "${fname}", but could not keep them as a saved set: ${e.message}`);
+    }
   }
   $("pensImport").onclick = () => $("pensFile").click();
   $("pensFile").onchange = async (e) => {
@@ -1444,7 +1464,7 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
     if (n)
       try {
         let id = await save("pensets", null, n, penData());
-        await refresh("pensets"), $("penSetSel").value = "s:" + id, setStatus(`Pen set "${n}" saved.`);
+        S.penSet = n, persist(), await refresh("pensets"), $("penSetSel").value = "s:" + id, setStatus(`Pen set "${n}" saved${storeMode() === "cloud" ? "" : " in this browser"}.`);
       } catch (e) {
         setStatus("Could not save: " + e.message);
       }
@@ -1625,7 +1645,7 @@ G0 X0 Y0` && (s.g.footer = "M5"), o.calRef != null && (s.calRef = o.calRef), s;
     let W = ZX() + 24, H = S.pens.length * ST.row - (ST.row - ST.H), ci = contrastPen(), reg = S.out.reg ? core_default.regMarks(W, H, S.out.reg, S.out.regSize, S.out.regGap).segs : [], ref = { name: "reference band (" + S.pens[ci].name + ")", hex: S.pens[ci].hex, width: S.pens[ci].width, segs: [...reg, ...S.pens.flatMap((_, r) => bandSegs(r * ST.row))] }, layers = S.pens.map((p, r) => ({ name: p.name, hex: p.hex, width: p.width, segs: [...reg, ...stripSegs(r * ST.row)] }));
     S.calRef = ci, persist();
     let files = [{ name: "test-sheet.svg", data: core_default.svg([ref, ...layers], W, H, S.sub) }, { name: `00-reference-${slug(S.pens[ci].name)}.gcode`, data: core_default.gcode(ref.segs, gopts(`test sheet \u2014 reference band, pen ${ci + 1}: ${S.pens[ci].name}`, H)) }];
-    layers.forEach((l, i) => files.push({ name: `${String(i + 1).padStart(2, "0")}-${slug(l.name)}.gcode`, data: core_default.gcode(l.segs, { ...gopts(`test sheet \u2014 pen ${i + 1}: ${l.name}`, H), feed: Math.round(S.g.feed * (+$("calSpeed").value || 1)) }) })), save2("test-sheet.zip", new Blob([core_default.zip(files)])), setStatus(`Test sheet: ${S.pens.length} strips, ${W.toFixed(0)} \xD7 ${H.toFixed(0)} mm. Plot 00-reference first with ${S.pens[ci].name}, then the pen files.`);
+    layers.forEach((l, i) => files.push({ name: `${String(i + 1).padStart(2, "0")}-${slug(l.name)}.gcode`, data: core_default.gcode(l.segs, { ...gopts(`test sheet \u2014 pen ${i + 1}: ${l.name}`, H), feed: Math.round(S.g.feed * (+$("calSpeed").value || 1)) }) })), save2(`${penSetFile() ? penSetFile() + " - " : ""}test-sheet.zip`, new Blob([core_default.zip(files)])), setStatus(`Test sheet: ${S.pens.length} strips, ${W.toFixed(0)} \xD7 ${H.toFixed(0)} mm. Plot 00-reference first with ${S.pens[ci].name}, then the pen files.`);
   };
   function renderCalOpts() {
     let k = $("calTarget").value;
